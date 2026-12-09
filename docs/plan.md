@@ -6,3 +6,43 @@ Answer each of these, in your own words.
 - What order did you build in, and why that order?
 - What did you estimate versus what it actually took?
 - What did you cut when you ran short?
+
+---
+
+## How the work is broken into sessions
+
+The ~12-hour assessment budget is split across three focused days between Wednesday, 9 December 2026 and Saturday, 12 December 2026:
+
+- **Day 1 — Frontend Application & Isolated Mock Service Layer (~4–5 hours, split into phases):**
+  - **Phase 1 (Completed):** Workspace verification, Vite + React (JSX) initialization in `frontend/`, Tailwind CSS v4 (`@tailwindcss/vite`) design-token setup, Axios base client, `.env.example`, `.gitignore` verification, lint/build verification, and welcome screen check.
+  - **Phase 2 (Pending):** Authentication context, mock login flow, protected routes, responsive `#111827` dark navy sidebar layout, role indicator, and shared UI primitives.
+  - **Phase 3 (Pending):** Seed dataset and isolated mock service layer + Dashboard KPIs and Recharts analytics (status breakdown, assignee workload, 8-week completion event chart).
+  - **Phase 4 (Pending):** Active Projects, Archived Projects (read-only details until restored), and Project Details with manager-only CRUD and member staffing.
+  - **Phase 5 (Pending):** Task Details, strict task lifecycle controls, blocker validation, and unified immutable audit/comment timeline.
+  - **Phase 6 (Pending):** All Tasks & My Tasks views with service-driven filtering/sorting/pagination, multi-select bulk updates (with per-task success/rejection reporting), and filtered CSV export.
+  - **Phase 7 (Pending):** Overdue Alerts view, sidebar badge count, assignee-only dismissal, and due-date change reappearance verification.
+- **Day 2 — Express + MongoDB Backend & Integration (~4–5 hours, Pending):**
+  - Mongoose schemas, JWT + bcrypt authentication, server-side RBAC and state-machine enforcement, server-side search/filter/sort/pagination, bulk endpoints, seed script, and swapping `VITE_USE_MOCK_API=false` to connect the frontend to real REST endpoints.
+- **Day 3 — Verification, Deployment & Final Documentation (~2–3 hours, Pending):**
+  - End-to-end validation of all 10 compulsory requirements, MongoDB Atlas + Render + Vercel deployment, and completion of `SUBMISSION.md` and remaining `docs/` sections.
+
+## Build order and rationale
+
+1. **Lock exact business rules before writing feature code:** All subtle requirements in `README.md` (strict state transitions, archived project exclusion, partial-success bulk actions, clearing alert dismissals on due-date changes, and immutable completion events for the 8-week chart) were finalized upfront so UI controls and backend validation follow identical rules.
+2. **Frontend shell and isolated service layer first (Day 1):** Building the UI against async service modules (`src/services/*`) lets us validate every user workflow early without coupling React components to in-memory mock arrays.
+3. **Server-side enforcement second (Day 2):** Rather than duplicating heavy backend complexity in the browser on Day 1, authoritative RBAC, database constraints, and query pagination are implemented in Express + Mongoose on Day 2 behind the same service interface.
+
+## Estimated vs. actual time (updated incrementally)
+
+| Session / Phase | Estimated | Actual | Notes |
+|---|---|---|---|
+| Planning & business-rule review | 30 min | ~25 min | Finalized lifecycle rules, alert dismissal reset behavior, and Tailwind v4 setup. |
+| Day 1 — Phase 1: Frontend initialization | 30 min | ~20 min | Scaffolded Vite 8 + React 19 + Tailwind CSS v4 (`@tailwindcss/vite`), verified `oxlint` and `vite build`. |
+| Day 1 — Phases 2–7 | ~3.5–4 hrs | *In progress* | To be recorded as each phase completes. |
+| Day 2 — Backend & API integration | ~4–5 hrs | *Pending* | To be recorded on Day 2. |
+| Day 3 — Testing, deployment & docs | ~2–3 hrs | *Pending* | To be recorded on Day 3. |
+
+## Scope cuts / trade-offs (updated incrementally)
+
+- Deliberately excluded all optional stretch goals (drag-and-drop Kanban board, time tracking, @-mentions, email digests, custom fields) during planning so 100% of effort goes toward completing all 10 compulsory requirements cleanly.
+- Additional scope adjustments, if any, will be logged here honestly as implementation progresses.

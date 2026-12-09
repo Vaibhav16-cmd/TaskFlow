@@ -6,7 +6,7 @@ target/
 __pycache__/
 venv/
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.log
 .DS_Store
