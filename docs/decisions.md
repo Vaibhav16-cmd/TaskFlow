@@ -30,8 +30,8 @@ below, not necessarily the last one; add a **Later reversed:** line to whichever
 - **Rejected:** Allowing arbitrary backward transitions such as `In Review → In Progress` or `In Progress → Backlog`, or free-form status dropdowns.
 - **Why:** Goal #4 explicitly defines the allowed flow and states that any other jump must be rejected by the server with an explanatory message while the single-task UI offers only legal moves. Defining an explicit, minimal transition map avoids ambiguous edge cases during both single-task updates and partial-success bulk status updates (Goal #7).
 
-## Decision 5
+## Decision 5 — Service-layer mock/API isolation without fake JWTs or silent fallback
 
-- **Chose:** *(To be recorded when implemented in upcoming frontend/backend phases.)*
-- **Rejected:**
-- **Why:**
+- **Chose:** Isolating all data and auth access behind async modules in `frontend/src/services/` gated by `APP_CONFIG.useMockApi`, storing Day 1 demo sessions as `{ mode: "mock-demo", userId }` under `taskflow_mock_session` (separate from `taskflow_token`), and propagating real HTTP errors without falling back to mock data when `VITE_USE_MOCK_API=false`.
+- **Rejected:** Importing mock fixtures directly inside React page components, generating fake JWT-formatted strings in browser storage, introducing Redux for client-side state, or silently falling back to mock authentication when the Express API is unreachable.
+- **Why:** Keeping React components agnostic of mock vs. HTTP data lets Day 2 swap in Express + MongoDB endpoints without rewriting UI components. Avoiding fake JWTs and silent fallbacks ensures demo mode is unmistakable in the UI while guaranteeing that real backend connectivity/auth failures surface immediately during Day 2 integration.

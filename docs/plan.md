@@ -15,7 +15,7 @@ The ~12-hour assessment budget is split across three focused days between Wednes
 
 - **Day 1 — Frontend Application & Isolated Mock Service Layer (~4–5 hours, split into phases):**
   - **Phase 1 (Completed):** Workspace verification, Vite + React (JSX) initialization in `frontend/`, Tailwind CSS v4 (`@tailwindcss/vite`) design-token setup, Axios base client, `.env.example`, `.gitignore` verification, lint/build verification, and welcome screen check.
-  - **Phase 2 (Pending):** Authentication context, mock login flow, protected routes, responsive `#111827` dark navy sidebar layout, role indicator, and shared UI primitives.
+  - **Phase 2 (Completed):** React Router DOM route table (`/login`, `/dashboard`, `/projects`, `/projects/:projectId`, `/tasks`, `/tasks/:taskId`, `/my-tasks`, `/alerts`, `/archived-projects`, `*`), centralized MongoDB-shaped mock fixtures (`mockData.js`), isolated async read/auth services (`authService`, `projectService`, `taskService`, `alertService`), `AuthProvider` + `useAuth`, `ProtectedRoute` with manager-only gating, responsive `LoginPage` + `#111827` `Sidebar`/`Navbar`/`MainLayout` with live overdue alert badge, and browser QA across all 11 scenarios.
   - **Phase 3 (Pending):** Seed dataset and isolated mock service layer + Dashboard KPIs and Recharts analytics (status breakdown, assignee workload, 8-week completion event chart).
   - **Phase 4 (Pending):** Active Projects, Archived Projects (read-only details until restored), and Project Details with manager-only CRUD and member staffing.
   - **Phase 5 (Pending):** Task Details, strict task lifecycle controls, blocker validation, and unified immutable audit/comment timeline.
@@ -38,7 +38,8 @@ The ~12-hour assessment budget is split across three focused days between Wednes
 |---|---|---|---|
 | Planning & business-rule review | 30 min | ~25 min | Finalized lifecycle rules, alert dismissal reset behavior, and Tailwind v4 setup. |
 | Day 1 — Phase 1: Frontend initialization | 30 min | ~20 min | Scaffolded Vite 8 + React 19 + Tailwind CSS v4 (`@tailwindcss/vite`), verified `oxlint` and `vite build`. |
-| Day 1 — Phases 2–7 | ~3.5–4 hrs | *In progress* | To be recorded as each phase completes. |
+| Day 1 — Phase 2: Application foundation | 45 min | ~25 min | Implemented routes, MongoDB-shaped mock data, mock auth/read services, layout shell, 7 reusable primitives, resolved 2 `oxlint` warnings, and verified 11 browser flows. |
+| Day 1 — Phases 3–7 | ~3–3.5 hrs | *In progress* | To be recorded as each phase completes. |
 | Day 2 — Backend & API integration | ~4–5 hrs | *Pending* | To be recorded on Day 2. |
 | Day 3 — Testing, deployment & docs | ~2–3 hrs | *Pending* | To be recorded on Day 3. |
 

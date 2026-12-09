@@ -52,3 +52,25 @@ Authorized Phase 1 only: verify workspace and Git status; scaffold Vite React (J
 ### What you corrected
 
 - Verified root `.gitignore` only matched `.env`, `.env.local`, and `.env.*.local`, which could allow files like `.env.production` or `.env.development` to be tracked. Updated both `.gitignore` and `frontend/.gitignore` to `.env`, `.env.*`, and `!.env.example`, then verified exclusion/inclusion behavior with `git check-ignore -v`.
+
+
+---
+
+## 3. Day 1, Phase 2 — Application foundation (Routing, Mock Fixtures, Auth, Layout & Reusable Components)
+
+### Prompt
+
+Authorized Phase 2 only: configure React Router DOM routes (`/login`, `/dashboard`, `/projects`, `/projects/:projectId`, `/tasks`, `/tasks/:taskId`, `/my-tasks`, `/alerts`, `/archived-projects`, root redirect, `*` NotFound); create centralized MongoDB-shaped mock fixtures with relative ISO timestamps covering both roles, active/archived projects, all 5 statuses, multi-assignees, task dependencies, overdue/upcoming dates, timeline events/comments, and alert dismissals; implement `AuthContext` and `authService.js` clearly separating demo mode from real API mode without fake JWTs or silent fallback; build responsive `LoginPage`, `MainLayout`, `Sidebar` (with live overdue alert count and manager-only Archived Projects link), `Navbar`, and 7 reusable primitives (`Input`, `LoadingSpinner`, `StatusBadge`, `PriorityBadge`, `EmptyState`, `PageHeader`, `ProtectedRoute`); run `lint` and `build`; verify all 11 browser test scenarios; and update `docs/`.
+
+### What you got
+
+- Centralized mock fixtures in `frontend/src/mocks/mockData.js` (5 users, demo-only credential map, 3 active + 1 archived project, 12 tasks across all 5 statuses, 8 immutable timeline/comment events) and lifecycle constants in `frontend/src/constants/taskConstants.js`.
+- Async service layer (`authService.js`, `projectService.js`, `taskService.js`, `alertService.js`) enforcing archived-project exclusion, member project-membership scoping, and live overdue alert badge derivation (`4` for Manager Demo Aarav Mehta; `2` for Member Demo Priya Nair).
+- `AuthProvider` (`AuthContext.jsx`) + `useAuth` (`useAuth.js`), `ProtectedRoute` with `allowedRoles` gating on `/archived-projects`, responsive split-panel `LoginPage`, dark-navy `Sidebar` + mobile drawer, `Navbar` breadcrumbs + Demo Mode pill, placeholder pages for Phases 3–7, and `NotFoundPage`.
+- Verified `npm --prefix frontend run lint`, `npm --prefix frontend run build`, and live browser checks across all 11 login, session-refresh, logout, RBAC, routing, alert-badge, and `375x812` mobile drawer test scenarios.
+
+### What you corrected
+
+Running `npm --prefix frontend run lint` (`oxlint`) surfaced two real React warnings in the initial Phase 2 draft:
+1. **`react(set-state-in-effect)` in `MainLayout.jsx`:** `useEffect` called a helper (`refreshAlertCount`) that synchronously invoked `setOverdueAlertCount(0)` when `!user`, risking cascading renders. Refactored the effect to run only the async `alertService.getOverdueAlerts(user)` call when `user` is present (with an `isMounted` cleanup flag) and derived `const displayedAlertCount = user ? overdueAlertCount : 0` during render.
+2. **`react(only-export-components)` in `AuthContext.jsx`:** Exporting both `<AuthProvider>` and the `useAuth()` hook from the same `.jsx` file broke Vite Fast Refresh boundaries. Extracted `AuthContext` and `useAuth()` into `frontend/src/context/useAuth.js` so `AuthContext.jsx` exports only the `AuthProvider` component. Re-ran `oxlint` and confirmed `0 warnings and 0 errors` across all 34 files.
