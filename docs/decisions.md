@@ -35,3 +35,10 @@ below, not necessarily the last one; add a **Later reversed:** line to whichever
 - **Chose:** Isolating all data and auth access behind async modules in `frontend/src/services/` gated by `APP_CONFIG.useMockApi`, storing Day 1 demo sessions as `{ mode: "mock-demo", userId }` under `taskflow_mock_session` (separate from `taskflow_token`), and propagating real HTTP errors without falling back to mock data when `VITE_USE_MOCK_API=false`.
 - **Rejected:** Importing mock fixtures directly inside React page components, generating fake JWT-formatted strings in browser storage, introducing Redux for client-side state, or silently falling back to mock authentication when the Express API is unreachable.
 - **Why:** Keeping React components agnostic of mock vs. HTTP data lets Day 2 swap in Express + MongoDB endpoints without rewriting UI components. Avoiding fake JWTs and silent fallbacks ensures demo mode is unmistakable in the UI while guaranteeing that real backend connectivity/auth failures surface immediately during Day 2 integration.
+
+
+## Decision 6 — UTC Monday-to-Sunday calendar weeks & dismissal-independent overdue KPI
+
+- **Chose:** Defining all weekly dashboard boundaries (`Due This Week`, `Completed This Week`, and the 8-week completion chart) as ISO Monday `00:00:00.000Z` through Sunday `23:59:59.999Z` in UTC, counting every immutable `status -> Done` event (including repeated completions if a task is reopened and completed again), and keeping `kpis.overdueTasks` independent of `task.alertDismissals`.
+- **Rejected:** Browser-local timezone week boundaries, rolling 7-day windows, deriving weekly completions from `task.updatedAt`, or subtracting personal alert dismissals from the Dashboard `Overdue Tasks` KPI.
+- **Why:** On Day 2, `GET /api/dashboard` runs on a UTC Node/Express server while users view the SPA across varied local timezones; standardizing on UTC Monday-to-Sunday prevents off-by-one week mismatches between client and server. Similarly, dismissing a personal alert notification silences an individual's sidebar badge (`alertService`), whereas the portfolio/project Dashboard must always report true operational overdue counts.

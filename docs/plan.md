@@ -16,7 +16,7 @@ The ~12-hour assessment budget is split across three focused days between Wednes
 - **Day 1 — Frontend Application & Isolated Mock Service Layer (~4–5 hours, split into phases):**
   - **Phase 1 (Completed):** Workspace verification, Vite + React (JSX) initialization in `frontend/`, Tailwind CSS v4 (`@tailwindcss/vite`) design-token setup, Axios base client, `.env.example`, `.gitignore` verification, lint/build verification, and welcome screen check.
   - **Phase 2 (Completed):** React Router DOM route table (`/login`, `/dashboard`, `/projects`, `/projects/:projectId`, `/tasks`, `/tasks/:taskId`, `/my-tasks`, `/alerts`, `/archived-projects`, `*`), centralized MongoDB-shaped mock fixtures (`mockData.js`), isolated async read/auth services (`authService`, `projectService`, `taskService`, `alertService`), `AuthProvider` + `useAuth`, `ProtectedRoute` with manager-only gating, responsive `LoginPage` + `#111827` `Sidebar`/`Navbar`/`MainLayout` with live overdue alert badge, and browser QA across all 11 scenarios.
-  - **Phase 3 (Pending):** Seed dataset and isolated mock service layer + Dashboard KPIs and Recharts analytics (status breakdown, assignee workload, 8-week completion event chart).
+  - **Phase 3 (Completed):** `dashboardService.js`, UTC Monday-to-Sunday calendar week utilities (`dateUtils.js`), pure aggregation engine (`dashboardAnalytics.js`), extended 8-week mock completion history (including reopened-task completions, unassigned open work, and a zero-project member fixture), 4 headline KPI cards, and 3 responsive Recharts visualizations (`StatusBreakdownChart`, `AssigneeWorkloadChart`, `WeeklyCompletionsChart`).
   - **Phase 4 (Pending):** Active Projects, Archived Projects (read-only details until restored), and Project Details with manager-only CRUD and member staffing.
   - **Phase 5 (Pending):** Task Details, strict task lifecycle controls, blocker validation, and unified immutable audit/comment timeline.
   - **Phase 6 (Pending):** All Tasks & My Tasks views with service-driven filtering/sorting/pagination, multi-select bulk updates (with per-task success/rejection reporting), and filtered CSV export.
@@ -39,7 +39,8 @@ The ~12-hour assessment budget is split across three focused days between Wednes
 | Planning & business-rule review | 30 min | ~25 min | Finalized lifecycle rules, alert dismissal reset behavior, and Tailwind v4 setup. |
 | Day 1 — Phase 1: Frontend initialization | 30 min | ~20 min | Scaffolded Vite 8 + React 19 + Tailwind CSS v4 (`@tailwindcss/vite`), verified `oxlint` and `vite build`. |
 | Day 1 — Phase 2: Application foundation | 45 min | ~25 min | Implemented routes, MongoDB-shaped mock data, mock auth/read services, layout shell, 7 reusable primitives, resolved 2 `oxlint` warnings, and verified 11 browser flows. |
-| Day 1 — Phases 3–7 | ~3–3.5 hrs | *In progress* | To be recorded as each phase completes. |
+| Day 1 — Phase 3: Dashboard analytics | 45 min | ~20 min | Built `dashboardService`, UTC Mon–Sun analytics utilities, 4 KPI cards, 3 Recharts charts, programmatic boundary assertions, and desktop/mobile browser QA. |
+| Day 1 — Phases 4–7 | ~2.25–2.75 hrs | *In progress* | To be recorded as each phase completes. |
 | Day 2 — Backend & API integration | ~4–5 hrs | *Pending* | To be recorded on Day 2. |
 | Day 3 — Testing, deployment & docs | ~2–3 hrs | *Pending* | To be recorded on Day 3. |
 

@@ -74,3 +74,24 @@ Authorized Phase 2 only: configure React Router DOM routes (`/login`, `/dashboar
 Running `npm --prefix frontend run lint` (`oxlint`) surfaced two real React warnings in the initial Phase 2 draft:
 1. **`react(set-state-in-effect)` in `MainLayout.jsx`:** `useEffect` called a helper (`refreshAlertCount`) that synchronously invoked `setOverdueAlertCount(0)` when `!user`, risking cascading renders. Refactored the effect to run only the async `alertService.getOverdueAlerts(user)` call when `user` is present (with an `isMounted` cleanup flag) and derived `const displayedAlertCount = user ? overdueAlertCount : 0` during render.
 2. **`react(only-export-components)` in `AuthContext.jsx`:** Exporting both `<AuthProvider>` and the `useAuth()` hook from the same `.jsx` file broke Vite Fast Refresh boundaries. Extracted `AuthContext` and `useAuth()` into `frontend/src/context/useAuth.js` so `AuthContext.jsx` exports only the `AuthProvider` component. Re-ran `oxlint` and confirmed `0 warnings and 0 errors` across all 34 files.
+
+
+---
+
+## 4. Day 1, Phase 3 — Dashboard Analytics (KPIs, Recharts Visualizations & UTC Week Utilities)
+
+### Prompt
+
+Authorized Phase 3 only: replace the `DashboardPage` placeholder with a responsive analytics dashboard satisfying Goal #8 in `README.md`; implement four dynamic KPI cards (`Open Tasks`, `Overdue Tasks` independent of personal alert dismissals, `Due This Week`, and `Completed This Week` driven by completion events under a Monday-to-Sunday calendar week convention); build a Recharts status donut chart, a horizontal multi-assignee open workload bar chart (with `Unassigned` support), and an 8-week completion chart including zero-completion weeks; isolate data access behind `dashboardService.js` matching a future `GET /api/dashboard` response; extend mock fixtures realistically if needed; verify all 12 test cases plus `lint` and `build`; and update `docs/`.
+
+### What you got
+
+- Added `TASK_STATUS_COLORS` in `taskConstants.js`, UTC Monday-to-Sunday calendar-week helpers in `src/utils/dateUtils.js`, pure aggregation logic in `src/utils/dashboardAnalytics.js`, and `src/services/dashboardService.js`.
+- Extended `src/mocks/mockData.js` with week-anchored completion events spanning the 8-week window (including prior completions on reopened tasks `FINX-4` and `HLTH-2`, current-week completions `FINX-6` and `RETL-3`, an archived-project completion `LEGC-1` excluded from active metrics, an unassigned/no-due-date open task `HLTH-4`, and a zero-project member `newmember@taskflow.demo` for real browser empty-state verification).
+- Built `KpiCard.jsx`, `StatusBreakdownChart.jsx`, `AssigneeWorkloadChart.jsx`, `WeeklyCompletionsChart.jsx`, and updated `DashboardPage.jsx` with loading, error/retry, and empty-workspace states.
+- Passed `oxlint` (0 warnings, 0 errors across 41 files), `vite build`, Node boundary/formula assertions, and live browser QA at `1280x800` and `375x812`.
+
+### What you corrected
+
+- **Scratch Node verification import path:** Our first run of the standalone Node assertion script (`scratch/verify-dashboard-analytics.mjs`) threw `ERR_MODULE_NOT_FOUND` due to an extra `../` in a relative path traversal from the scratch folder and importing `dashboardService.js` (which transitively imports Vite's `import.meta.env` via `appConfig.js`). Switched the scratch verification runner to explicit `file:///` imports targeting `mockData.js`, `dateUtils.js`, and `dashboardAnalytics.js`, confirming all 12 analytical and week-boundary assertions pass in Node while verifying `dashboardService.js` live in the Vite browser runtime.
+- **Bundle chunk notice:** `vite build` succeeded cleanly (`exit code 0`) while printing an informational notice that including `recharts` pushed the single client JS chunk above `500 kB` (`835.56 kB` minified / `248.90 kB` gzipped), noted as a candidate for route-level `React.lazy` code-splitting during final optimization.

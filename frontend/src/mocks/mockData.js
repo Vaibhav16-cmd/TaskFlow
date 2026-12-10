@@ -1,16 +1,51 @@
+import { getUtcWeekStartMs } from '../utils/dateUtils.js'
+
 /**
  * Centralized Day 1 mock fixtures shaped to match Day 2 MongoDB / Mongoose documents.
- * Uses 24-character hex ObjectId strings and relative ISO-8601 timestamps so overdue
- * and upcoming fixtures stay realistic regardless of when the demo is opened.
+ * Uses 24-character hex ObjectId strings and relative ISO-8601 timestamps so overdue,
+ * current-week, and 8-week historical fixtures stay deterministic whenever opened.
  */
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
+const WEEK_MS = 7 * DAY_MS
 const ANCHOR_TIME = Date.now()
+const CURRENT_WEEK_START_MS = getUtcWeekStartMs(new Date(ANCHOR_TIME))
+const CURRENT_WEEK_END_MS = CURRENT_WEEK_START_MS + WEEK_MS - 1
 
 const isoFromNow = (offsetDays, hourUtc = 12) => {
   const date = new Date(ANCHOR_TIME + offsetDays * DAY_MS)
   date.setUTCHours(hourUtc, 0, 0, 0)
   return date.toISOString()
+}
+
+/**
+ * Returns an ISO timestamp inside a specific trailing UTC week (`weeksAgo = 0` is current week).
+ * For `weeksAgo = 0`, clamps strictly before `ANCHOR_TIME` so historical events are never in the future.
+ */
+const isoInTrailingWeek = (weeksAgo, dayOffsetInWeek = 2, hourUtc = 14) => {
+  const weekStart = CURRENT_WEEK_START_MS - weeksAgo * WEEK_MS
+  const candidate = weekStart + dayOffsetInWeek * DAY_MS + hourUtc * HOUR_MS
+  if (weeksAgo === 0 && candidate >= ANCHOR_TIME) {
+    // Clamp safely inside [CURRENT_WEEK_START_MS, ANCHOR_TIME]
+    const midpoint = Math.floor((CURRENT_WEEK_START_MS + ANCHOR_TIME) / 2)
+    return new Date(midpoint).toISOString()
+  }
+  return new Date(candidate).toISOString()
+}
+
+/**
+ * Returns an upcoming ISO timestamp guaranteed to fall inside the current Monday-to-Sunday UTC week
+ * (between ANCHOR_TIME and Sunday 23:59:59.999Z) for deterministic "Due This Week" testing.
+ */
+const isoUpcomingInCurrentWeek = () => {
+  const candidate = CURRENT_WEEK_END_MS - 5 * HOUR_MS
+  if (candidate > ANCHOR_TIME) {
+    return new Date(candidate).toISOString()
+  }
+  return new Date(
+    Math.floor((ANCHOR_TIME + CURRENT_WEEK_END_MS) / 2),
+  ).toISOString()
 }
 
 export const USER_IDS = {
@@ -19,6 +54,7 @@ export const USER_IDS = {
   PRIYA_MEMBER: '675700000000000000000003',
   MARCUS_MEMBER: '675700000000000000000004',
   SOFIA_MEMBER: '675700000000000000000005',
+  KIRAN_NEW_MEMBER: '675700000000000000000006',
 }
 
 export const PROJECT_IDS = {
@@ -41,6 +77,9 @@ export const TASK_IDS = {
   RETL_2: '675700000000000000001010',
   LEGC_1: '675700000000000000001011',
   LEGC_2: '675700000000000000001012',
+  FINX_6: '675700000000000000001013',
+  HLTH_4: '675700000000000000001014',
+  RETL_3: '675700000000000000001015',
 }
 
 /**
@@ -97,6 +136,16 @@ export const MOCK_USERS = [
     createdAt: isoFromNow(-45, 9),
     updatedAt: isoFromNow(-1, 9),
   },
+  {
+    _id: USER_IDS.KIRAN_NEW_MEMBER,
+    name: 'Kiran Rao',
+    email: 'newmember@taskflow.demo',
+    role: 'member',
+    title: 'Associate Engineer (Unassigned to Projects)',
+    avatarColor: '#64748B',
+    createdAt: isoFromNow(-2, 9),
+    updatedAt: isoFromNow(-2, 9),
+  },
 ]
 
 /**
@@ -134,12 +183,19 @@ export const MOCK_DEMO_CREDENTIALS = [
     demoPasscode: 'DemoMember!26',
     label: 'Member Demo 3 (Sofia Chen)',
   },
+  {
+    userId: USER_IDS.KIRAN_NEW_MEMBER,
+    email: 'newmember@taskflow.demo',
+    demoPasscode: 'DemoMember!26',
+    label: 'Empty Workspace Member Demo (Kiran Rao)',
+  },
 ]
 
 /**
  * Projects covering active and archived states and distinct team memberships.
- * Note: Priya (member@taskflow.demo) belongs to FINX, HLTH, and archived LEGC,
- * and intentionally does NOT belong to RETL so member project scoping is verifiable.
+ * Note:
+ * - Priya (member@taskflow.demo) belongs to FINX, HLTH, and archived LEGC (not RETL).
+ * - Kiran (newmember@taskflow.demo) belongs to 0 projects for empty-dashboard state testing.
  */
 export const MOCK_PROJECTS = [
   {
@@ -156,8 +212,8 @@ export const MOCK_PROJECTS = [
     ],
     isArchived: false,
     archivedAt: null,
-    taskSeq: 5,
-    createdAt: isoFromNow(-42, 10),
+    taskSeq: 6,
+    createdAt: isoFromNow(-50, 10),
     updatedAt: isoFromNow(-1, 15),
   },
   {
@@ -174,8 +230,8 @@ export const MOCK_PROJECTS = [
     ],
     isArchived: false,
     archivedAt: null,
-    taskSeq: 3,
-    createdAt: isoFromNow(-35, 11),
+    taskSeq: 4,
+    createdAt: isoFromNow(-45, 11),
     updatedAt: isoFromNow(-2, 16),
   },
   {
@@ -192,8 +248,8 @@ export const MOCK_PROJECTS = [
     ],
     isArchived: false,
     archivedAt: null,
-    taskSeq: 2,
-    createdAt: isoFromNow(-28, 9),
+    taskSeq: 3,
+    createdAt: isoFromNow(-35, 9),
     updatedAt: isoFromNow(-1, 11),
   },
   {
@@ -213,8 +269,8 @@ export const MOCK_PROJECTS = [
 ]
 
 /**
- * Tasks covering all 5 statuses, single & multiple assignees, same-project dependencies,
- * overdue & upcoming due dates, archived project exclusion, and alert dismissal records.
+ * Tasks covering all 5 statuses, single/multiple/unassigned assignees, same-project dependencies,
+ * overdue/current-week/future/null due dates, archived project exclusion, and alert dismissals.
  */
 export const MOCK_TASKS = [
   {
@@ -227,14 +283,14 @@ export const MOCK_TASKS = [
     status: 'Done',
     blockedFromStatus: null,
     priority: 'medium',
-    dueDate: isoFromNow(-12, 17),
-    completedAt: isoFromNow(-13, 15),
+    dueDate: isoInTrailingWeek(2, 5, 17),
+    completedAt: isoInTrailingWeek(2, 4, 15),
     assignees: [USER_IDS.AARAV_MANAGER, USER_IDS.PRIYA_MEMBER],
     blockedBy: [],
     alertDismissals: [],
     createdBy: USER_IDS.AARAV_MANAGER,
-    createdAt: isoFromNow(-25, 9),
-    updatedAt: isoFromNow(-13, 15),
+    createdAt: isoFromNow(-30, 9),
+    updatedAt: isoInTrailingWeek(2, 4, 15),
   },
   {
     _id: TASK_IDS.FINX_2,
@@ -246,7 +302,7 @@ export const MOCK_TASKS = [
     status: 'In Progress',
     blockedFromStatus: null,
     priority: 'urgent',
-    dueDate: isoFromNow(-3, 18),
+    dueDate: isoInTrailingWeek(1, 3, 18),
     completedAt: null,
     assignees: [USER_IDS.PRIYA_MEMBER, USER_IDS.MARCUS_MEMBER],
     blockedBy: [],
@@ -265,11 +321,11 @@ export const MOCK_TASKS = [
     status: 'Blocked',
     blockedFromStatus: 'In Progress',
     priority: 'high',
-    dueDate: isoFromNow(-1, 18),
+    dueDate: isoInTrailingWeek(0, 0, 9),
     completedAt: null,
     assignees: [USER_IDS.PRIYA_MEMBER],
     blockedBy: [TASK_IDS.FINX_2],
-    // Priya dismissed this alert on her own assigned task; managers still see it undismissed.
+    // Priya dismissed this alert on her own assigned task; dashboard Overdue KPI still counts it!
     alertDismissals: [
       {
         user: USER_IDS.PRIYA_MEMBER,
@@ -286,17 +342,17 @@ export const MOCK_TASKS = [
     taskKey: 'FINX-4',
     title: 'Implement role-based compliance CSV export',
     description:
-      'Allow account managers to export filtered onboarding status summaries.',
+      'Allow account managers to export filtered onboarding status summaries. Reopened after v1 schema expansion.',
     status: 'In Review',
     blockedFromStatus: null,
     priority: 'medium',
-    dueDate: isoFromNow(3, 18),
+    dueDate: isoUpcomingInCurrentWeek(),
     completedAt: null,
     assignees: [USER_IDS.MARCUS_MEMBER, USER_IDS.AARAV_MANAGER],
     blockedBy: [TASK_IDS.FINX_1],
     alertDismissals: [],
     createdBy: USER_IDS.AARAV_MANAGER,
-    createdAt: isoFromNow(-9, 10),
+    createdAt: isoInTrailingWeek(6, 0, 10),
     updatedAt: isoFromNow(-1, 16),
   },
   {
@@ -319,6 +375,25 @@ export const MOCK_TASKS = [
     updatedAt: isoFromNow(-6, 13),
   },
   {
+    _id: TASK_IDS.FINX_6,
+    project: PROJECT_IDS.FINX_ACTIVE,
+    taskKey: 'FINX-6',
+    title: 'Configure automated AML screening threshold rules',
+    description:
+      'Deploy rule configuration table and validation checks for high-value transfers.',
+    status: 'Done',
+    blockedFromStatus: null,
+    priority: 'high',
+    dueDate: isoInTrailingWeek(0, 1, 18),
+    completedAt: isoInTrailingWeek(0, 0, 11),
+    assignees: [USER_IDS.PRIYA_MEMBER, USER_IDS.AARAV_MANAGER],
+    blockedBy: [],
+    alertDismissals: [],
+    createdBy: USER_IDS.AARAV_MANAGER,
+    createdAt: isoFromNow(-11, 10),
+    updatedAt: isoInTrailingWeek(0, 0, 11),
+  },
+  {
     _id: TASK_IDS.HLTH_1,
     project: PROJECT_IDS.HLTH_ACTIVE,
     taskKey: 'HLTH-1',
@@ -328,14 +403,14 @@ export const MOCK_TASKS = [
     status: 'Done',
     blockedFromStatus: null,
     priority: 'high',
-    dueDate: isoFromNow(-6, 18),
-    completedAt: isoFromNow(-6, 14),
+    dueDate: isoInTrailingWeek(1, 5, 18),
+    completedAt: isoInTrailingWeek(1, 4, 14),
     assignees: [USER_IDS.PRIYA_MEMBER, USER_IDS.SOFIA_MEMBER],
     blockedBy: [],
     alertDismissals: [],
     createdBy: USER_IDS.AARAV_MANAGER,
-    createdAt: isoFromNow(-20, 9),
-    updatedAt: isoFromNow(-6, 14),
+    createdAt: isoFromNow(-24, 9),
+    updatedAt: isoInTrailingWeek(1, 4, 14),
   },
   {
     _id: TASK_IDS.HLTH_2,
@@ -343,17 +418,17 @@ export const MOCK_TASKS = [
     taskKey: 'HLTH-2',
     title: 'Validate HIPAA immutable audit middleware',
     description:
-      'Verify every PHI read/write emits an append-only audit entry with actor and correlation ID.',
+      'Verify every PHI read/write emits an append-only audit entry with actor and correlation ID. Reopened for correlation-header edge case.',
     status: 'In Review',
     blockedFromStatus: null,
     priority: 'urgent',
-    dueDate: isoFromNow(-4, 18),
+    dueDate: isoInTrailingWeek(1, 6, 18),
     completedAt: null,
     assignees: [USER_IDS.PRIYA_MEMBER, USER_IDS.SOFIA_MEMBER],
     blockedBy: [TASK_IDS.HLTH_1],
     alertDismissals: [],
     createdBy: USER_IDS.AARAV_MANAGER,
-    createdAt: isoFromNow(-12, 10),
+    createdAt: isoInTrailingWeek(4, 0, 9),
     updatedAt: isoFromNow(-2, 17),
   },
   {
@@ -366,7 +441,7 @@ export const MOCK_TASKS = [
     status: 'In Progress',
     blockedFromStatus: null,
     priority: 'high',
-    dueDate: isoFromNow(4, 18),
+    dueDate: isoFromNow(8, 18),
     completedAt: null,
     assignees: [USER_IDS.SOFIA_MEMBER],
     blockedBy: [TASK_IDS.HLTH_2],
@@ -374,6 +449,25 @@ export const MOCK_TASKS = [
     createdBy: USER_IDS.AARAV_MANAGER,
     createdAt: isoFromNow(-8, 11),
     updatedAt: isoFromNow(-1, 13),
+  },
+  {
+    _id: TASK_IDS.HLTH_4,
+    project: PROJECT_IDS.HLTH_ACTIVE,
+    taskKey: 'HLTH-4',
+    title: 'Draft disaster recovery runbook for FHIR document store',
+    description:
+      'Document RPO/RTO targets and cross-region failover verification checklist.',
+    status: 'Backlog',
+    blockedFromStatus: null,
+    priority: 'low',
+    dueDate: null,
+    completedAt: null,
+    assignees: [],
+    blockedBy: [],
+    alertDismissals: [],
+    createdBy: USER_IDS.AARAV_MANAGER,
+    createdAt: isoFromNow(-3, 10),
+    updatedAt: isoFromNow(-3, 10),
   },
   {
     _id: TASK_IDS.RETL_1,
@@ -385,7 +479,7 @@ export const MOCK_TASKS = [
     status: 'In Progress',
     blockedFromStatus: null,
     priority: 'high',
-    dueDate: isoFromNow(-5, 18),
+    dueDate: isoInTrailingWeek(1, 5, 18),
     completedAt: null,
     assignees: [USER_IDS.MARCUS_MEMBER, USER_IDS.SOFIA_MEMBER],
     blockedBy: [],
@@ -414,6 +508,25 @@ export const MOCK_TASKS = [
     updatedAt: isoFromNow(-5, 14),
   },
   {
+    _id: TASK_IDS.RETL_3,
+    project: PROJECT_IDS.RETL_ACTIVE,
+    taskKey: 'RETL-3',
+    title: 'Publish Q4 supplier lead-time benchmark table',
+    description:
+      'Aggregate historical vendor replenishment latency across East and West hubs.',
+    status: 'Done',
+    blockedFromStatus: null,
+    priority: 'medium',
+    dueDate: isoInTrailingWeek(0, 2, 18),
+    completedAt: isoInTrailingWeek(0, 0, 15),
+    assignees: [USER_IDS.MARCUS_MEMBER],
+    blockedBy: [],
+    alertDismissals: [],
+    createdBy: USER_IDS.ELENA_MANAGER,
+    createdAt: isoFromNow(-12, 9),
+    updatedAt: isoInTrailingWeek(0, 0, 15),
+  },
+  {
     _id: TASK_IDS.LEGC_1,
     project: PROJECT_IDS.LEGC_ARCHIVED,
     taskKey: 'LEGC-1',
@@ -422,14 +535,14 @@ export const MOCK_TASKS = [
     status: 'Done',
     blockedFromStatus: null,
     priority: 'medium',
-    dueDate: isoFromNow(-20, 18),
-    completedAt: isoFromNow(-21, 16),
+    dueDate: isoInTrailingWeek(3, 4, 18),
+    completedAt: isoInTrailingWeek(3, 3, 16),
     assignees: [USER_IDS.AARAV_MANAGER],
     blockedBy: [],
     alertDismissals: [],
     createdBy: USER_IDS.AARAV_MANAGER,
     createdAt: isoFromNow(-40, 10),
-    updatedAt: isoFromNow(-21, 16),
+    updatedAt: isoInTrailingWeek(3, 3, 16),
   },
   {
     _id: TASK_IDS.LEGC_2,
@@ -454,11 +567,72 @@ export const MOCK_TASKS = [
 
 /**
  * Immutable task activity & comment timeline fixtures (append-only collection).
- * Includes completion events used by historical 8-week throughput analytics.
+ * Includes historical completion events across the 8-week window, reopened-task
+ * completion history (FINX-4 in W-6 and HLTH-2 in W-4), current-week completions
+ * (FINX-6 and RETL-3 in W0), and an archived-project completion (LEGC-1 in W-3, excluded from dashboard).
  */
 export const MOCK_TASK_EVENTS = [
+  // W-6 completion on FINX-4, later reopened in W-5 -> demonstrates historical completion retention
   {
     _id: '675700000000000000005001',
+    task: TASK_IDS.FINX_4,
+    actor: USER_IDS.MARCUS_MEMBER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'In Review',
+    newValue: 'Done',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(6, 3, 16),
+  },
+  {
+    _id: '675700000000000000005002',
+    task: TASK_IDS.FINX_4,
+    actor: USER_IDS.AARAV_MANAGER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'Done',
+    newValue: 'In Progress',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(5, 1, 10),
+  },
+  // W-4 completion on HLTH-2, later reopened in W-3 -> demonstrates historical completion retention
+  {
+    _id: '675700000000000000005003',
+    task: TASK_IDS.HLTH_2,
+    actor: USER_IDS.PRIYA_MEMBER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'In Review',
+    newValue: 'Done',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(4, 2, 15),
+  },
+  {
+    _id: '675700000000000000005004',
+    task: TASK_IDS.HLTH_2,
+    actor: USER_IDS.SOFIA_MEMBER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'Done',
+    newValue: 'In Progress',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(3, 1, 11),
+  },
+  // W-3 completion on archived LEGC-1 -> excluded from active portfolio dashboard
+  {
+    _id: '675700000000000000005005',
+    task: TASK_IDS.LEGC_1,
+    actor: USER_IDS.AARAV_MANAGER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'In Review',
+    newValue: 'Done',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(3, 3, 16),
+  },
+  // W-2 completion on FINX-1
+  {
+    _id: '675700000000000000005006',
     task: TASK_IDS.FINX_1,
     actor: USER_IDS.AARAV_MANAGER,
     eventType: 'task_created',
@@ -466,10 +640,10 @@ export const MOCK_TASK_EVENTS = [
     oldValue: null,
     newValue: 'Finalize compliance onboarding wireframes',
     commentBody: null,
-    createdAt: isoFromNow(-25, 9),
+    createdAt: isoFromNow(-30, 9),
   },
   {
-    _id: '675700000000000000005002',
+    _id: '675700000000000000005007',
     task: TASK_IDS.FINX_1,
     actor: USER_IDS.PRIYA_MEMBER,
     eventType: 'field_changed',
@@ -477,10 +651,47 @@ export const MOCK_TASK_EVENTS = [
     oldValue: 'In Review',
     newValue: 'Done',
     commentBody: null,
-    createdAt: isoFromNow(-13, 15),
+    createdAt: isoInTrailingWeek(2, 4, 15),
   },
+  // W-1 completion on HLTH-1
   {
-    _id: '675700000000000000005003',
+    _id: '675700000000000000005008',
+    task: TASK_IDS.HLTH_1,
+    actor: USER_IDS.SOFIA_MEMBER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'In Review',
+    newValue: 'Done',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(1, 4, 14),
+  },
+  // W0 (current week) completion on FINX-6 (visible to Manager and Member Priya)
+  {
+    _id: '675700000000000000005009',
+    task: TASK_IDS.FINX_6,
+    actor: USER_IDS.PRIYA_MEMBER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'In Review',
+    newValue: 'Done',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(0, 0, 11),
+  },
+  // W0 (current week) completion on RETL-3 (visible to Manager; excluded for Member Priya)
+  {
+    _id: '675700000000000000005010',
+    task: TASK_IDS.RETL_3,
+    actor: USER_IDS.MARCUS_MEMBER,
+    eventType: 'field_changed',
+    field: 'status',
+    oldValue: 'In Review',
+    newValue: 'Done',
+    commentBody: null,
+    createdAt: isoInTrailingWeek(0, 0, 15),
+  },
+  // Activity & comment timeline events on FINX-2 and FINX-3
+  {
+    _id: '675700000000000000005011',
     task: TASK_IDS.FINX_2,
     actor: USER_IDS.AARAV_MANAGER,
     eventType: 'task_created',
@@ -491,7 +702,7 @@ export const MOCK_TASK_EVENTS = [
     createdAt: isoFromNow(-14, 10),
   },
   {
-    _id: '675700000000000000005004',
+    _id: '675700000000000000005012',
     task: TASK_IDS.FINX_2,
     actor: USER_IDS.AARAV_MANAGER,
     eventType: 'assigned',
@@ -502,7 +713,7 @@ export const MOCK_TASK_EVENTS = [
     createdAt: isoFromNow(-14, 10),
   },
   {
-    _id: '675700000000000000005005',
+    _id: '675700000000000000005013',
     task: TASK_IDS.FINX_2,
     actor: USER_IDS.PRIYA_MEMBER,
     eventType: 'comment',
@@ -514,7 +725,7 @@ export const MOCK_TASK_EVENTS = [
     createdAt: isoFromNow(-1, 14),
   },
   {
-    _id: '675700000000000000005006',
+    _id: '675700000000000000005014',
     task: TASK_IDS.FINX_3,
     actor: USER_IDS.PRIYA_MEMBER,
     eventType: 'field_changed',
@@ -525,7 +736,7 @@ export const MOCK_TASK_EVENTS = [
     createdAt: isoFromNow(-1, 9),
   },
   {
-    _id: '675700000000000000005007',
+    _id: '675700000000000000005015',
     task: TASK_IDS.FINX_3,
     actor: USER_IDS.PRIYA_MEMBER,
     eventType: 'comment',
@@ -535,16 +746,5 @@ export const MOCK_TASK_EVENTS = [
     commentBody:
       'Blocked on FINX-2 storage key format before enabling webhook signature verification.',
     createdAt: isoFromNow(-1, 9),
-  },
-  {
-    _id: '675700000000000000005008',
-    task: TASK_IDS.HLTH_1,
-    actor: USER_IDS.SOFIA_MEMBER,
-    eventType: 'field_changed',
-    field: 'status',
-    oldValue: 'In Review',
-    newValue: 'Done',
-    commentBody: null,
-    createdAt: isoFromNow(-6, 14),
   },
 ]
