@@ -55,3 +55,16 @@ below, not necessarily the last one; add a **Later reversed:** line to whichever
 - **Chose:** Centralizing Day 1 state in `frontend/src/mocks/mockStore.js` (`localStorage["taskflow_mock_db_v1"]` with an automatic in-memory fallback under Node.js) exposing `transact(mutator)` for atomic multi-collection updates, paired with zero-dependency `node:test` suites in `frontend/tests/` using portable relative imports.
 - **Rejected:** Mutating module-level mock arrays in place without persistence, scattering `localStorage` writes across components, or keeping ad-hoc scratch test scripts with machine-specific absolute paths.
 - **Why:** Removing a member from a project must update `projects.members`, pull the user from every matching `tasks.assignees` array, and append immutable `unassigned` records to `taskEvents` as a single consistent unit that immediately updates Dashboard analytics, My Tasks, and Overdue Alerts and survives page reloads. Using Node 24's built-in `node:test` runner keeps regression tests fast, portable across machines, and free of extra npm dependencies.
+
+
+## Decision 9 — Soft task deletion with active-dependent protection & audit preservation
+
+- **Chose:** Implementing manager-only task deletion as soft deletion (`isDeleted: true`, `deletedAt`, `deletedBy`) that appends an immutable `task_deleted` audit event, rejects deletion (`409 Conflict`) while any non-deleted task depends on the target (`blockedBy`), never reuses issued `project.key-N` task keys, and excludes soft-deleted tasks from active lists, project progress, alerts, and current-state KPIs while preserving historical `taskEvents` completion throughput.
+- **Rejected:** Hard-deleting task documents and purging their `taskEvents`, silently stripping deleted task IDs out of other tasks' `blockedBy` arrays, or reusing sequence numbers after deletion.
+- **Why:** Goal #9 requires history that cannot be rewritten and Goal #4 ties completion rules to blocking dependencies. Hard deletion either orphans audit records or destroys completion history, while silently removing a blocker from another task could unexpectedly allow a blocked task to move to `Done`. Rejecting deletion until dependents unlink the task prevents dangling dependencies explicitly.
+
+## Decision 10 — Reopened-blocker behavior without hidden cascading status mutations
+
+- **Chose:** Never auto-transitioning dependent tasks when blockers finish, and when a previously completed blocker is reopened (`Done → In Progress`), immediately blocking any unfinished dependent task from moving to `Done` while keeping already-completed (`Done`) dependent tasks in `Done` with a visible upstream-reopened warning on `TaskDetailsPage`.
+- **Rejected:** Silently reverting already-completed (`Done`) downstream tasks back to `In Progress` whenever an upstream task is reopened.
+- **Why:** Automatically mutating downstream task statuses without an explicit user action creates surprise workload shifts and noisy side-effect transitions in audit logs. Surfacing a clear warning lets engineers decide deliberately whether downstream rework requires reopening the dependent task.

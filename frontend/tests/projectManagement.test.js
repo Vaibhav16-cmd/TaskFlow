@@ -427,5 +427,20 @@ describe('Phase 4 Project Management, Membership & Archive Suite', () => {
       () => projectService.getArchivedProjects(priyaMember),
       (err) => err.status === 403,
     )
+
+    // Even if a caller passes a spoofed role property on the user object, canonical store lookup rejects with 403
+    await assert.rejects(
+      () =>
+        projectService.createProject(
+          {
+            name: 'Spoofed Role Attempt',
+            key: 'SPFR',
+            description: 'Should be rejected by store role lookup',
+            owner: priyaMember._id,
+          },
+          { ...priyaMember, role: 'manager' },
+        ),
+      (err) => err.status === 403,
+    )
   })
 })

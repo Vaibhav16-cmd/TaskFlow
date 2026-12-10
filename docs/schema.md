@@ -58,6 +58,9 @@ All four collections use 24-character hex `ObjectId` primary keys (`_id`) and IS
 | `assignees` | `[ObjectId]` (`ref: User`) | Subset of `project.members` |
 | `blockedBy` | `[ObjectId]` (`ref: Task`) | Tasks within the **same** `project` that block completion |
 | `alertDismissals` | `[{ user: ObjectId, dismissedAt: Date }]` | Personal overdue alert dismissals; cleared (`[]`) whenever `dueDate` changes |
+| `isDeleted` | `Boolean` | Default `false`; manager-only soft deletion preserves audit/completion history while excluding the task from active lists, project progress, alerts, and current-state KPIs |
+| `deletedAt` | `Date \| null` | Timestamp of soft deletion (`null` while active) |
+| `deletedBy` | `ObjectId \| null` (`ref: User`) | Manager who soft-deleted the task |
 | `createdBy` | `ObjectId` (`ref: User`) | Creator reference |
 | `createdAt` | `Date` | Auto-managed timestamp |
 | `updatedAt` | `Date` | Auto-managed timestamp |
@@ -68,7 +71,7 @@ All four collections use 24-character hex `ObjectId` primary keys (`_id`) and IS
 | `_id` | `ObjectId` | Primary key |
 | `task` | `ObjectId` (`ref: Task`) | Required, indexed (`{ task: 1, createdAt: 1 }`) |
 | `actor` | `ObjectId` (`ref: User`) | Required user who triggered the change or left the comment |
-| `eventType` | `String` | Required enum: `"task_created"` \| `"field_changed"` \| `"assigned"` \| `"unassigned"` \| `"comment"` |
+| `eventType` | `String` | Required enum: `"task_created"` \| `"field_changed"` \| `"assigned"` \| `"unassigned"` \| `"dependency_added"` \| `"dependency_removed"` \| `"comment"` \| `"task_deleted"` |
 | `field` | `String \| null` | Changed field name (e.g. `"status"`, `"dueDate"`, `"assignees"`), or `null` for comments |
 | `oldValue` | `Mixed \| null` | Previous value before change |
 | `newValue` | `Mixed \| null` | New value after change |
@@ -101,7 +104,7 @@ All four collections use 24-character hex `ObjectId` primary keys (`_id`) and IS
   - **Cross-document referential rules:** MongoDB does not execute foreign-key cascade triggers across collections. Application code enforces that:
     1. `project.owner` is always included in `project.members` (and cannot be removed without transferring ownership first).
     2. Every ID in `task.assignees` belongs to `project.members`, and removing a user from `project.members` atomically pulls them from all `tasks.assignees` in that project while appending `unassigned` `taskEvents`.
-    3. Every task in `task.blockedBy` belongs to the exact same `project`, and transitioning `In Review -> Done` is rejected if any blocking task is not `Done`.
+    3. Every task in `task.blockedBy` belongs to the exact same `project` (no self-dependencies, duplicates, deleted targets, or direct reciprocal loops), transitioning `In Review -> Done` is rejected if any blocking task is not `Done`, and soft-deleting a task is rejected (`409`) while any active non-deleted task lists it in `blockedBy`.
     4. Task status changes follow the strict transition graph (`Backlog -> In Progress -> In Review -> Done`, `In Progress/In Review <-> Blocked`, `Done -> In Progress`), and mutations on `isArchived: true` projects are rejected until restored.
     5. `taskEvents` exposes only insert/read paths—no update or delete endpoints exist for any role.
 

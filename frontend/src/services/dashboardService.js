@@ -26,27 +26,37 @@ export const dashboardService = {
     }
 
     const { projects, tasks, taskEvents, users } = mockStore.getState()
+    const storedActor = users.find((u) => u._id === currentUser._id)
+    if (!storedActor) {
+      throw new Error('Authenticated user record not found.')
+    }
 
     // 1. Exclude archived projects and enforce role-based project visibility
     const visibleActiveProjects = projects.filter((project) => {
       if (project.isArchived) return false
-      if (currentUser.role === ROLES.MANAGER) return true
-      return project.members.includes(currentUser._id)
+      if (storedActor.role === ROLES.MANAGER) return true
+      return project.members.includes(storedActor._id)
     })
 
     const visibleProjectIds = new Set(
       visibleActiveProjects.map((project) => project._id),
     )
 
-    // 2. Restrict tasks strictly to visible active projects
-    const visibleActiveTasks = tasks.filter((task) =>
+    // 2. Restrict active tasks to visible active projects (excluding soft-deleted tasks),
+    // while retaining historical active-project task IDs so past completion events are preserved.
+    const allActiveProjectTasks = tasks.filter((task) =>
       visibleProjectIds.has(task.project),
     )
+    const visibleActiveTasks = allActiveProjectTasks.filter(
+      (task) => !task.isDeleted,
+    )
+    const completionTaskIds = allActiveProjectTasks.map((task) => task._id)
 
     // 3. Aggregate KPIs and chart series via pure analytics helper
     return computeDashboardAnalytics({
       projects: visibleActiveProjects,
       tasks: visibleActiveTasks,
+      completionTaskIds,
       users,
       taskEvents,
       referenceDate: new Date(),

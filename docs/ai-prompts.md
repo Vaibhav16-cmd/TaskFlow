@@ -115,3 +115,43 @@ Authorized Phase 4 only: replace static mock project reads with a shared version
 ### What you corrected
 
 - **`oxlint` `react(only-export-components)` warning in `AvatarGroup.jsx`:** Initial Phase 4 draft exported both the `AvatarGroup` component and the `getUserInitials()` helper function from `src/components/common/AvatarGroup.jsx`, triggering `1 warning` on the first `npm --prefix frontend run lint` pass. Extracted `getUserInitials()` into `frontend/src/utils/userUtils.js` and updated imports in `AvatarGroup.jsx`, `ProjectMembersModal.jsx`, and `ProjectDetailsPage.jsx`, bringing `oxlint` back to `0 warnings and 0 errors` across all 54 files.
+
+
+---
+
+## 6. Day 1, Phase 5 — Task Management, Lifecycle, Dependencies, Assignments & Immutable Timeline
+
+### Prompt
+
+Authorized Phase 5 only: extend `taskService` across create, read, diff-based update, manager-only delete, project/user task listing, legal transition calculation, status transition, multi-assignee management, multi-dependency validation, immutable timeline retrieval, and comment posting; implement `TaskFormModal` (starting tasks in `Backlog` with monotonic never-reused `PROJECT-N` keys, project-member assignees, and same-project blockers); enforce the strict lifecycle (`Backlog → In Progress`, `In Progress → In Review | Blocked`, `In Review → Done | Blocked`, `Blocked → exact previous status`, `Done → In Progress` reopen) and unfinished-blocker `Done` rejection in a reusable module; build the complete `TaskDetailsPage` (handling loading, error, not-found, deleted-task, archived-project, and 403 unauthorized states) with an append-only timeline and comment composer; upgrade `ProjectDetailsPage`, `AllTasksPage`, and `MyTasksPage` with reusable `TaskTable` (`whitespace-nowrap` task keys); verify all 44 test scenarios via portable `node:test` suites and live desktop/mobile browser QA (restoring canonical demo state afterwards); and update `docs/`.
+
+### What you got
+
+- Built `frontend/src/utils/taskLifecycle.js` and `frontend/src/utils/taskEventFormatter.js`, extended `frontend/src/services/taskService.js` with all 12+ atomic `mockStore.transact()` operations, and synchronized soft-delete exclusion (`!task.isDeleted`) across `projectService.js`, `dashboardService.js`, and `dashboardAnalytics.js`.
+- Built `TaskFormModal.jsx`, `TaskStatusControls.jsx`, `TaskTable.jsx`, and `TaskTimeline.jsx`, and upgraded `TaskDetailsPage.jsx`, `ProjectDetailsPage.jsx`, `AllTasksPage.jsx`, and `MyTasksPage.jsx`.
+- Added `frontend/tests/taskManagement.test.js` covering all Phase 5 lifecycle, dependency, assignment, soft-delete, immutability, RBAC, and cross-module analytics integration scenarios (`20/20` tests passing across 3 suites).
+- Passed `oxlint` (`0 warnings, 0 errors` across 61 files), `vite build`, and live browser QA at `1280x800` and `375x812`, restoring canonical demo data at completion.
+
+### What you corrected
+
+- **Overlapping multi-edit target in `dashboardAnalytics.js`:** While updating `dashboardAnalytics.js` to separate active non-deleted tasks from historical `completionTaskIds`, an initial multi-edit call failed because `for (const task of tasks)` matched two loops inside the file and overlapped another edit target. Read the full file and wrote the updated module cleanly in one pass before running `oxlint` and `npm test`.
+
+
+---
+
+## 7. Day 1, Phase 5 — Pre-Commit Audit, Verification & GitHub Push
+
+### Prompt
+
+Confirmed manual frontend testing of Phase 5 completed across task creation, editing, deletion, lifecycle transitions, blocking dependencies, blocking/unblocking from `In Progress` and `In Review`, reopening `Done` tasks, multi-assignees, member permissions, `My Tasks`, comments, activity history, membership-removal cascade unassignment, re-adding members, project progress recalculation, and browser refresh persistence. Instructed the assistant before Phase 6 to: run all available automated backend and frontend tests, run lint and production builds, fix any genuine errors, audit authorization/lifecycle/dependency/audit-history logic, clearly distinguish mock-mode testing from real backend/database testing, update `docs/`, record this prompt in `docs/ai-prompts.md`, verify `git status` for secrets/env files, and commit and push Phase 5 to GitHub.
+
+### What you got
+
+- Confirmed `backend/` does not exist yet on Day 1 (`0` backend/MongoDB automated tests exist yet), while executing all `20/20` portable frontend mock-mode regression tests (`npm --prefix frontend test`), `oxlint` (`0 warnings, 0 errors`), and `vite build` (`2932` modules transformed).
+- Audited RBAC, lifecycle validation, dependency checks, and immutable timeline handling across `taskService`, `projectService`, `dashboardService`, and `taskLifecycle`.
+- Verified `git status` excluded `node_modules/`, `dist/`, and real `.env` files with zero secrets staged, then created and pushed the Phase 5 commit to `origin/main`.
+
+### What you corrected
+
+- **Store-backed canonical role lookup (`resolveStoredActor`):** During the pre-commit authorization audit, noted that `projectService`, `taskService`, and `dashboardService` inspected `currentUser.role` directly from the caller-passed object rather than resolving the user's stored record from `mockStore.users` by `_id`. Hardened all three services to look up the canonical user record from `mockStore.users` (matching how Day 2 Express JWT middleware resolves `User.findById(decoded.sub)`), and added regression assertions confirming a forged `{ ...priyaMember, role: "manager" }` caller object is still rejected with `403`.
+- **Deterministic same-millisecond timeline ordering:** Added `String(a._id).localeCompare(String(b._id))` as a secondary sort tie-breaker in `taskService.getTaskEvents()` so events created inside the same atomic millisecond (e.g., `task_created` followed by initial `assigned` and `dependency_added`) sort identically to MongoDB's `{ createdAt: 1, _id: 1 }`.

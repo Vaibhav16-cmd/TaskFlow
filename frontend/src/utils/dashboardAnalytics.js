@@ -28,12 +28,15 @@ export function isTaskCompletionEvent(event) {
  * Pure dashboard aggregation engine producing a payload identical in shape to the
  * planned Day 2 `GET /api/dashboard` response.
  *
- * Expects pre-scoped `projects`, `tasks`, `users`, and `taskEvents` for the authenticated user
- * (active projects only; members already restricted to projects they belong to).
+ * Expects pre-scoped `projects`, `tasks`, `users`, and `taskEvents` for the authenticated user.
+ * Soft-deleted tasks are excluded from current-state counts (`totalVisibleTasks`, `openTasks`,
+ * `overdueTasks`, `dueThisWeek`, `statusBreakdown`, `assigneeWorkload`), while `completionTaskIds`
+ * preserves historical completion events recorded on active projects.
  */
 export function computeDashboardAnalytics({
   projects = [],
   tasks = [],
+  completionTaskIds = null,
   users = [],
   taskEvents = [],
   referenceDate = new Date(),
@@ -43,11 +46,16 @@ export function computeDashboardAnalytics({
   const nowMs = nowDate.getTime()
   const { weekStartMs, weekEndMs } = getUtcWeekBounds(nowDate)
 
-  const visibleTaskIds = new Set(tasks.map((task) => task._id))
+  const activeTasks = tasks.filter((task) => !task.isDeleted)
+  const historicalTaskIdSet = new Set(
+    Array.isArray(completionTaskIds)
+      ? completionTaskIds
+      : activeTasks.map((task) => task._id),
+  )
 
-  // Filter events strictly to completion transitions belonging to visible active-project tasks
   const completionEvents = taskEvents.filter(
-    (event) => visibleTaskIds.has(event.task) && isTaskCompletionEvent(event),
+    (event) =>
+      historicalTaskIdSet.has(event.task) && isTaskCompletionEvent(event),
   )
 
   // 1. Headline KPIs
@@ -63,7 +71,7 @@ export function computeDashboardAnalytics({
     [TASK_STATUSES.DONE]: 0,
   }
 
-  for (const task of tasks) {
+  for (const task of activeTasks) {
     if (Object.hasOwn(statusCounts, task.status)) {
       statusCounts[task.status] += 1
     }
@@ -72,12 +80,10 @@ export function computeDashboardAnalytics({
     if (isOpen) {
       openTasks += 1
 
-      // Overdue count is independent of personal alert dismissals; tasks without dueDate are excluded.
       if (isPastDue(task.dueDate, nowMs)) {
         overdueTasks += 1
       }
 
-      // Unfinished tasks whose dueDate falls within the current Monday-to-Sunday UTC calendar week.
       if (isIsoWithinBounds(task.dueDate, weekStartMs, weekEndMs)) {
         dueThisWeek += 1
       }
@@ -94,8 +100,8 @@ export function computeDashboardAnalytics({
     count: statusCounts[status] || 0,
     color: TASK_STATUS_COLORS[status],
     percentage:
-      tasks.length > 0
-        ? Math.round(((statusCounts[status] || 0) / tasks.length) * 100)
+      activeTasks.length > 0
+        ? Math.round(((statusCounts[status] || 0) / activeTasks.length) * 100)
         : 0,
   }))
 
@@ -128,7 +134,7 @@ export function computeDashboardAnalytics({
 
   let unassignedOpenTasks = 0
 
-  for (const task of tasks) {
+  for (const task of activeTasks) {
     if (task.status === TASK_STATUSES.DONE) continue
 
     const assignees = Array.isArray(task.assignees) ? task.assignees : []
@@ -137,7 +143,6 @@ export function computeDashboardAnalytics({
       continue
     }
 
-    // Multi-assignee tasks contribute 1 to each assigned user's open workload
     const uniqueAssignees = [...new Set(assignees)]
     for (const userId of uniqueAssignees) {
       if (!workloadByUserId.has(userId)) {
@@ -200,7 +205,7 @@ export function computeDashboardAnalytics({
       currentWeekRange:
         trailingWeeks[trailingWeeks.length - 1]?.rangeLabel || '',
       visibleProjectCount: projects.length,
-      totalVisibleTasks: tasks.length,
+      totalVisibleTasks: activeTasks.length,
       totalEightWeekCompletions,
     },
     kpis: {

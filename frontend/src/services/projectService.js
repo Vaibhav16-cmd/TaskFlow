@@ -19,20 +19,38 @@ function createServiceError(message, status = 400) {
   return error
 }
 
-function assertAuthenticated(currentUser) {
+function resolveStoredActor(currentUser, users) {
   if (!currentUser || !currentUser._id) {
     throw createServiceError('Authentication is required.', 401)
   }
+  const storedUser = users.find((u) => u._id === currentUser._id)
+  if (!storedUser) {
+    throw createServiceError('Authenticated user record not found.', 401)
+  }
+  return storedUser
 }
 
-function assertManager(currentUser) {
-  assertAuthenticated(currentUser)
-  if (currentUser.role !== ROLES.MANAGER) {
+function assertAuthenticated(currentUser, users = null) {
+  if (!currentUser || !currentUser._id) {
+    throw createServiceError('Authentication is required.', 401)
+  }
+  if (Array.isArray(users)) {
+    return resolveStoredActor(currentUser, users)
+  }
+  return currentUser
+}
+
+function assertManager(currentUser, users = null) {
+  const actor = Array.isArray(users)
+    ? resolveStoredActor(currentUser, users)
+    : assertAuthenticated(currentUser)
+  if (actor.role !== ROLES.MANAGER) {
     throw createServiceError(
       'Manager permissions are required for this operation.',
       403,
     )
   }
+  return actor
 }
 
 function canUserViewProject(project, user) {
@@ -48,7 +66,9 @@ function enrichProject(project, users, tasks) {
     .map((id) => userMap.get(id))
     .filter(Boolean)
 
-  const projectTasks = tasks.filter((task) => task.project === project._id)
+  const projectTasks = tasks.filter(
+    (task) => task.project === project._id && !task.isDeleted,
+  )
   const totalTasks = projectTasks.length
   const completedTasks = projectTasks.filter(
     (task) => task.status === TASK_STATUSES.DONE,
@@ -129,11 +149,12 @@ export const projectService = {
     assertAuthenticated(currentUser)
 
     const { projects, users, tasks } = mockStore.getState()
+    const actor = assertAuthenticated(currentUser, users)
     return projects
       .filter(
         (project) =>
           !project.isArchived &&
-          canUserViewProject(project, currentUser) &&
+          canUserViewProject(project, actor) &&
           matchesProjectSearch(project, search),
       )
       .sort(
@@ -154,9 +175,9 @@ export const projectService = {
     }
 
     await delay()
-    assertManager(currentUser)
-
     const { projects, users, tasks } = mockStore.getState()
+    assertManager(currentUser, users)
+
     return projects
       .filter(
         (project) =>
@@ -180,12 +201,13 @@ export const projectService = {
     assertAuthenticated(currentUser)
 
     const { projects, users, tasks } = mockStore.getState()
+    const actor = assertAuthenticated(currentUser, users)
     const project = projects.find((p) => p._id === projectId)
     if (!project) {
       return null
     }
 
-    if (!canUserViewProject(project, currentUser)) {
+    if (!canUserViewProject(project, actor)) {
       throw createServiceError(
         'You do not have permission to view this project.',
         403,
@@ -239,6 +261,7 @@ export const projectService = {
     }
 
     return mockStore.transact((draft) => {
+      assertManager(currentUser, draft.users)
       const duplicateKey = draft.projects.some(
         (p) => p.key.toUpperCase() === normalizedKey,
       )
@@ -314,6 +337,7 @@ export const projectService = {
     }
 
     return mockStore.transact((draft) => {
+      assertManager(currentUser, draft.users)
       const project = draft.projects.find((p) => p._id === projectId)
       if (!project) {
         throw createServiceError('Project not found.', 404)
@@ -376,6 +400,7 @@ export const projectService = {
     }
 
     return mockStore.transact((draft) => {
+      assertManager(currentUser, draft.users)
       const project = draft.projects.find((p) => p._id === projectId)
       if (!project) {
         throw createServiceError('Project not found.', 404)
@@ -423,6 +448,7 @@ export const projectService = {
     }
 
     return mockStore.transact((draft) => {
+      assertManager(currentUser, draft.users)
       const project = draft.projects.find((p) => p._id === projectId)
       if (!project) {
         throw createServiceError('Project not found.', 404)
@@ -457,6 +483,7 @@ export const projectService = {
       for (const task of draft.tasks) {
         if (
           task.project === projectId &&
+          !task.isDeleted &&
           Array.isArray(task.assignees) &&
           task.assignees.includes(cleanUserId)
         ) {
@@ -500,6 +527,7 @@ export const projectService = {
     assertManager(currentUser)
 
     return mockStore.transact((draft) => {
+      assertManager(currentUser, draft.users)
       const project = draft.projects.find((p) => p._id === projectId)
       if (!project) {
         throw createServiceError('Project not found.', 404)
@@ -527,6 +555,7 @@ export const projectService = {
     assertManager(currentUser)
 
     return mockStore.transact((draft) => {
+      assertManager(currentUser, draft.users)
       const project = draft.projects.find((p) => p._id === projectId)
       if (!project) {
         throw createServiceError('Project not found.', 404)

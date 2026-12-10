@@ -3,35 +3,31 @@ import {
   AlertTriangle,
   Archive,
   ArrowLeft,
-  Calendar,
-  CheckCircle2,
   FolderKanban,
-  Link2,
+  ListTodo,
   Lock,
   Pencil,
+  Plus,
   RotateCcw,
   ShieldAlert,
   Users,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
-import AvatarGroup from '../components/common/AvatarGroup.jsx'
-import { getUserInitials } from '../utils/userUtils.js'
 import Button from '../components/common/Button.jsx'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
 import EmptyState from '../components/common/EmptyState.jsx'
 import LoadingSpinner from '../components/common/LoadingSpinner.jsx'
 import PageHeader from '../components/common/PageHeader.jsx'
-import PriorityBadge from '../components/common/PriorityBadge.jsx'
-import StatusBadge from '../components/common/StatusBadge.jsx'
 import ProjectFormModal from '../components/projects/ProjectFormModal.jsx'
 import ProjectMembersModal from '../components/projects/ProjectMembersModal.jsx'
-import { TASK_STATUSES } from '../constants/taskConstants.js'
+import TaskFormModal from '../components/tasks/TaskFormModal.jsx'
+import TaskTable from '../components/tasks/TaskTable.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { useToast } from '../context/useToast.js'
 import { projectService } from '../services/projectService.js'
 import { taskService } from '../services/taskService.js'
-import { formatShortUtcDate, isPastDue } from '../utils/dateUtils.js'
+import { getUserInitials } from '../utils/userUtils.js'
 
 export default function ProjectDetailsPage() {
   const { projectId } = useParams()
@@ -48,6 +44,7 @@ export default function ProjectDetailsPage() {
 
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isMembersOpen, setIsMembersOpen] = useState(false)
+  const [isCreateTaskOpen, setIsCreateTaskOpen] = useState(false)
   const [isArchiveConfirmOpen, setIsArchiveConfirmOpen] = useState(false)
   const [isMutatingArchive, setIsMutatingArchive] = useState(false)
 
@@ -168,6 +165,23 @@ export default function ProjectDetailsPage() {
     toast.success(
       `Removed ${removedName} from ${result.project.key}`,
       unassignNote,
+    )
+  }
+
+  const handleTaskCreated = async (createdTask) => {
+    setIsCreateTaskOpen(false)
+    const [refreshedProject, refreshedTasks] = await Promise.all([
+      projectService.getProjectById(projectId, user),
+      taskService.getProjectTasks(projectId, user),
+    ])
+    setProject(refreshedProject)
+    setTasks(refreshedTasks)
+    if (typeof refreshAlertCount === 'function') {
+      await refreshAlertCount()
+    }
+    toast.success(
+      `Created ${createdTask.taskKey}`,
+      `${createdTask.title} added to ${refreshedProject?.key || 'project'} in Backlog.`,
     )
   }
 
@@ -332,44 +346,55 @@ export default function ProjectDetailsPage() {
             </div>
           }
           actions={
-            isManager ? (
-              project.isArchived ? (
+            <>
+              {!project.isArchived && (
                 <Button
                   variant="primary"
-                  onClick={handleRestoreProject}
-                  disabled={isMutatingArchive}
+                  onClick={() => setIsCreateTaskOpen(true)}
                 >
-                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {isMutatingArchive ? 'Restoring...' : 'Restore Project'}
-                  </span>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Create Task</span>
                 </Button>
-              ) : (
-                <>
+              )}
+
+              {isManager &&
+                (project.isArchived ? (
                   <Button
-                    variant="secondary"
-                    onClick={() => setIsEditOpen(true)}
+                    variant="primary"
+                    onClick={handleRestoreProject}
+                    disabled={isMutatingArchive}
                   >
-                    <Pencil className="h-4 w-4" aria-hidden="true" />
-                    <span>Edit Project</span>
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isMutatingArchive ? 'Restoring...' : 'Restore Project'}
+                    </span>
                   </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => setIsMembersOpen(true)}
-                  >
-                    <Users className="h-4 w-4" aria-hidden="true" />
-                    <span>Manage Members</span>
-                  </Button>
-                  <Button
-                    variant="danger"
-                    onClick={() => setIsArchiveConfirmOpen(true)}
-                  >
-                    <Archive className="h-4 w-4" aria-hidden="true" />
-                    <span>Archive</span>
-                  </Button>
-                </>
-              )
-            ) : null
+                ) : (
+                  <>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setIsEditOpen(true)}
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                      <span>Edit Project</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setIsMembersOpen(true)}
+                    >
+                      <Users className="h-4 w-4" aria-hidden="true" />
+                      <span>Manage Members</span>
+                    </Button>
+                    <Button
+                      variant="danger"
+                      onClick={() => setIsArchiveConfirmOpen(true)}
+                    >
+                      <Archive className="h-4 w-4" aria-hidden="true" />
+                      <span>Archive</span>
+                    </Button>
+                  </>
+                ))}
+            </>
           }
         />
       </div>
@@ -590,12 +615,9 @@ export default function ProjectDetailsPage() {
         </section>
       </div>
 
-      {/* Project Tasks List (Prepared for Phase 5) */}
-      <section
-        aria-labelledby="project-tasks-heading"
-        className="bg-card rounded-xl border border-slate-200 overflow-hidden"
-      >
-        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      {/* Project Tasks List */}
+      <section aria-labelledby="project-tasks-heading" className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
           <div>
             <h2
               id="project-tasks-heading"
@@ -604,134 +626,54 @@ export default function ProjectDetailsPage() {
               Project Tasks ({tasks.length})
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              All tasks belonging to {project.key}. Task creation, editing,
-              deletion, and lifecycle status transitions arrive in Phase 5.
+              Select any task key or title to open its lifecycle controls,
+              dependencies, and immutable activity timeline.
             </p>
           </div>
+
+          {!project.isArchived && (
+            <Button
+              variant="secondary"
+              onClick={() => setIsCreateTaskOpen(true)}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add Task</span>
+            </Button>
+          )}
         </div>
 
-        {tasks.length === 0 ? (
-          <div className="p-10 text-center">
-            <CheckCircle2
-              className="h-8 w-8 text-slate-300 mx-auto mb-2"
-              aria-hidden="true"
-            />
-            <p className="text-sm font-medium text-slate-700">
-              No tasks in {project.key} yet
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Tasks created inside this project in Phase 5 will appear here.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th scope="col" className="px-5 py-3">
-                    Task
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Status
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Priority
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Assignees
-                  </th>
-                  <th scope="col" className="px-5 py-3">
-                    Due Date
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-card">
-                {tasks.map((task) => {
-                  const isTaskOverdue =
-                    task.status !== TASK_STATUSES.DONE &&
-                    isPastDue(task.dueDate)
-
-                  return (
-                    <tr
-                      key={task._id}
-                      className="hover:bg-slate-50/80 transition-colors"
-                    >
-                      <td className="px-5 py-3.5 max-w-md">
-                        <Link
-                          to={`/tasks/${task._id}`}
-                          className="group block focus-visible:outline-2 focus-visible:outline-primary rounded"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-primary">
-                              {task.taskKey}
-                            </span>
-                            <span className="font-medium text-slate-900 group-hover:text-primary">
-                              {task.title}
-                            </span>
-                          </div>
-                          {task.blockerDetails?.length > 0 && (
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                              <Link2
-                                className="h-3 w-3 text-slate-400"
-                                aria-hidden="true"
-                              />
-                              <span>
-                                Blocked by{' '}
-                                {task.blockerDetails
-                                  .map((b) => b.taskKey)
-                                  .join(', ')}
-                              </span>
-                            </div>
-                          )}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <StatusBadge status={task.status} />
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <PriorityBadge priority={task.priority} />
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <AvatarGroup
-                          users={task.assigneeDetails || []}
-                          max={3}
-                          size="sm"
-                        />
-                      </td>
-                      <td className="px-5 py-3.5 whitespace-nowrap text-xs">
-                        {task.dueDate ? (
-                          <span
-                            className={`inline-flex items-center gap-1.5 font-medium ${
-                              isTaskOverdue ? 'text-danger' : 'text-slate-600'
-                            }`}
-                          >
-                            <Calendar
-                              className="h-3.5 w-3.5 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span>
-                              {formatShortUtcDate(
-                                new Date(task.dueDate).getTime(),
-                              )}
-                            </span>
-                            {isTaskOverdue && (
-                              <span className="rounded bg-red-50 border border-red-200 px-1.5 py-0.5 text-[10px] font-semibold text-danger">
-                                Overdue
-                              </span>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">No due date</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <TaskTable
+          tasks={tasks}
+          showProjectColumn={false}
+          emptyIcon={ListTodo}
+          emptyTitle={`No tasks in ${project.key} yet`}
+          emptyDescription="Create the first task in this project to begin tracking assignments, dependencies, and status transitions."
+          emptyAction={
+            !project.isArchived ? (
+              <Button
+                variant="primary"
+                onClick={() => setIsCreateTaskOpen(true)}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Create First Task</span>
+              </Button>
+            ) : null
+          }
+        />
       </section>
+
+      {/* Create Task Modal (Managers & Project Members when Active) */}
+      {!project.isArchived && isCreateTaskOpen && (
+        <TaskFormModal
+          isOpen={isCreateTaskOpen}
+          onClose={() => setIsCreateTaskOpen(false)}
+          mode="create"
+          defaultProjectId={project._id}
+          lockProject={true}
+          currentUser={user}
+          onSaved={handleTaskCreated}
+        />
+      )}
 
       {/* Manager Modals */}
       {isManager && isEditOpen && !project.isArchived && (
