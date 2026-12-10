@@ -4,6 +4,7 @@ import ProtectedRoute from './components/common/ProtectedRoute.jsx'
 import MainLayout from './components/layout/MainLayout.jsx'
 import { ROLES } from './constants/taskConstants.js'
 import { AuthProvider } from './context/AuthContext.jsx'
+import { ToastProvider } from './context/ToastContext.jsx'
 import { useAuth } from './context/useAuth.js'
 import AllTasksPage from './pages/AllTasksPage.jsx'
 import ArchivedProjectsPage from './pages/ArchivedProjectsPage.jsx'
@@ -29,7 +30,8 @@ function RootRedirect() {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/login" element={<LoginPage />} />
@@ -64,6 +66,7 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   )
 }

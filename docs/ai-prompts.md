@@ -95,3 +95,23 @@ Authorized Phase 3 only: replace the `DashboardPage` placeholder with a responsi
 
 - **Scratch Node verification import path:** Our first run of the standalone Node assertion script (`scratch/verify-dashboard-analytics.mjs`) threw `ERR_MODULE_NOT_FOUND` due to an extra `../` in a relative path traversal from the scratch folder and importing `dashboardService.js` (which transitively imports Vite's `import.meta.env` via `appConfig.js`). Switched the scratch verification runner to explicit `file:///` imports targeting `mockData.js`, `dateUtils.js`, and `dashboardAnalytics.js`, confirming all 12 analytical and week-boundary assertions pass in Node while verifying `dashboardService.js` live in the Vite browser runtime.
 - **Bundle chunk notice:** `vite build` succeeded cleanly (`exit code 0`) while printing an informational notice that including `recharts` pushed the single client JS chunk above `500 kB` (`835.56 kB` minified / `248.90 kB` gzipped), noted as a candidate for route-level `React.lazy` code-splitting during final optimization.
+
+
+---
+
+## 5. Day 1, Phase 4 — Project Management, Membership Controls, Cascade Unassignment & Archive/Restore
+
+### Prompt
+
+Authorized Phase 4 only: replace static mock project reads with a shared versioned `localStorage` mock datastore (`mockStore`) consumed across project, task, alert, and dashboard services; build the complete `ProjectsPage` (name, unique key, description, owner, members/count, total/completed tasks, completion %, status, search by name/key, loading/error/empty states, manager-only Create Project); implement Create Project and Edit Project (documenting a consistent policy on project key editability); build `ProjectDetailsPage` (blocking direct URL access by non-members, showing project progress, roster, task table prepared for Phase 5, and read-only archived banner); implement manager-only Membership Management (owner removal protection, duplicate prevention, and atomic cascade task unassignment + immutable `unassigned` activity event logging on member removal); implement manager-only Archive (with confirmation dialog) and Restore on `ArchivedProjectsPage` / `ProjectDetailsPage`; add portable relative-path repository regression tests; verify all 24 test scenarios plus `lint`, `build`, and desktop/mobile browser QA (restoring canonical demo state afterwards); and update `docs/`.
+
+### What you got
+
+- Built `frontend/src/mocks/mockStore.js` (`taskflow_mock_db_v1`) with `getState()`, atomic `transact()`, `resetToSeed()`, and Node.js in-memory storage fallback; updated `projectService.js`, `taskService.js`, `dashboardService.js`, `authService.js`, and new `userService.js` to consume the shared store.
+- Built reusable `Modal.jsx`, `ConfirmDialog.jsx`, `AvatarGroup.jsx`, `ToastContext.jsx` + `useToast.js`, plus `ProjectCard.jsx`, `ProjectFormModal.jsx`, and `ProjectMembersModal.jsx`.
+- Completed `ProjectsPage.jsx`, `ProjectDetailsPage.jsx`, and `ArchivedProjectsPage.jsx`, and added a demo-only `Reset Demo` button in `Navbar.jsx` so canonical seed fixtures can be restored in one click after browser persistence tests.
+- Added portable `node:test` regression suites in `frontend/tests/dashboardAnalytics.test.js` and `frontend/tests/projectManagement.test.js` (`npm --prefix frontend test`: `12/12` passing), passed `oxlint` (`0 warnings, 0 errors`), passed `vite build`, and verified all desktop (`1280x800`) and mobile (`375x812`) flows in live browser QA.
+
+### What you corrected
+
+- **`oxlint` `react(only-export-components)` warning in `AvatarGroup.jsx`:** Initial Phase 4 draft exported both the `AvatarGroup` component and the `getUserInitials()` helper function from `src/components/common/AvatarGroup.jsx`, triggering `1 warning` on the first `npm --prefix frontend run lint` pass. Extracted `getUserInitials()` into `frontend/src/utils/userUtils.js` and updated imports in `AvatarGroup.jsx`, `ProjectMembersModal.jsx`, and `ProjectDetailsPage.jsx`, bringing `oxlint` back to `0 warnings and 0 errors` across all 54 files.

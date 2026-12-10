@@ -1,6 +1,7 @@
-import { ChevronRight, FlaskConical, Menu } from 'lucide-react'
+import { ChevronRight, FlaskConical, Menu, RotateCcw } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth.js'
+import { mockStore } from '../../mocks/mockStore.js'
 
 const resolveBreadcrumbs = (pathname) => {
   if (pathname === '/dashboard') {
@@ -40,6 +41,11 @@ export default function Navbar({ onOpenMobileMenu }) {
   const { user, isMockMode } = useAuth()
   const location = useLocation()
   const breadcrumbs = resolveBreadcrumbs(location.pathname)
+
+  const handleResetDemoData = () => {
+    mockStore.resetToSeed()
+    window.location.reload()
+  }
 
   return (
     <header className="sticky top-0 z-30 h-16 bg-card border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
@@ -85,16 +91,28 @@ export default function Navbar({ onOpenMobileMenu }) {
         </nav>
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         {isMockMode && (
-          <span
-            title="Frontend demo mode using isolated mock services; real API authorization runs on Express in Day 2."
-            className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-medium text-amber-800"
-          >
-            <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Demo Mode (Mock Data)</span>
-            <span className="sm:hidden">Demo</span>
-          </span>
+          <>
+            <span
+              title="Frontend demo mode using isolated mock services; real API authorization runs on Express in Day 2."
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-medium text-amber-800"
+            >
+              <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Demo Mode (Mock Data)</span>
+              <span className="sm:hidden">Demo</span>
+            </span>
+
+            <button
+              type="button"
+              onClick={handleResetDemoData}
+              title="Restore initial demo seed data in localStorage"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Reset Demo</span>
+            </button>
+          </>
         )}
 
         <div className="hidden md:flex items-center gap-2 pl-2 border-l border-slate-200">

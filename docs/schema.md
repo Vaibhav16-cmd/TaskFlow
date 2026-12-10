@@ -7,3 +7,116 @@ Answer each of these, in your own words.
 - Which constraints are enforced by the database, and which by application code — and why did you draw the line there?
 - What did you deliberately denormalise?
 - What would break first if this had 100x the data?
+
+---
+
+## Collections and document fields (MongoDB / Mongoose target schema & Day 1 `mockStore` shape)
+
+All four collections use 24-character hex `ObjectId` primary keys (`_id`) and ISO-8601 UTC timestamps. Day 1's shared mock datastore (`frontend/src/mocks/mockStore.js`) mirrors these exact fields so Day 2 Mongoose models drop in without DTO translation.
+
+### 1. `users`
+| Field | Type | Constraints / Notes |
+|---|---|---|
+| `_id` | `ObjectId` | Primary key |
+| `name` | `String` | Required, trimmed (`2–80` chars) |
+| `email` | `String` | Required, lowercase, unique index |
+| `passwordHash` | `String` | Required on Day 2 backend (`bcrypt` hash; `select: false`, never serialized to client or present in `mockStore.users`) |
+| `role` | `String` | Required enum: `"manager"` \| `"member"` |
+| `title` | `String` | Optional job title for staffing context |
+| `avatarColor` | `String` | Hex badge color (e.g. `"#4F46E5"`) |
+| `createdAt` | `Date` | Auto-managed timestamp |
+| `updatedAt` | `Date` | Auto-managed timestamp |
+
+### 2. `projects`
+| Field | Type | Constraints / Notes |
+|---|---|---|
+| `_id` | `ObjectId` | Primary key |
+| `key` | `String` | Required, unique index, uppercase `^[A-Z][A-Z0-9]{1,5}$`, **immutable after creation** |
+| `name` | `String` | Required, trimmed (`2–100` chars) |
+| `description` | `String` | Required, trimmed |
+| `owner` | `ObjectId` (`ref: User`) | Required; owner is always included in `members` |
+| `members` | `[ObjectId]` (`ref: User`) | Deduplicated set of project members |
+| `isArchived` | `Boolean` | Default `false`; archived projects are read-only and excluded from default active views |
+| `archivedAt` | `Date \| null` | Set on archive, cleared (`null`) on restore |
+| `taskSeq` | `Number` | Monotonic per-project counter (`$inc: { taskSeq: 1 }`) used to mint human-readable `taskKey`s (`FINX-1`, `FINX-2`, ...) |
+| `createdAt` | `Date` | Auto-managed timestamp |
+| `updatedAt` | `Date` | Auto-managed timestamp |
+
+### 3. `tasks`
+| Field | Type | Constraints / Notes |
+|---|---|---|
+| `_id` | `ObjectId` | Primary key |
+| `project` | `ObjectId` (`ref: Project`) | Required, indexed; every task belongs to **exactly one** project |
+| `taskKey` | `String` | Required, unique index (e.g. `"FINX-3"`) |
+| `title` | `String` | Required, trimmed |
+| `description` | `String` | Optional/trimmed task specification |
+| `status` | `String` | Required enum: `"Backlog"` \| `"In Progress"` \| `"In Review"` \| `"Done"` \| `"Blocked"` |
+| `blockedFromStatus` | `String \| null` | `"In Progress"` \| `"In Review"` when `status === "Blocked"`, else `null` |
+| `priority` | `String` | Required enum: `"low"` \| `"medium"` \| `"high"` \| `"urgent"` |
+| `dueDate` | `Date \| null` | Optional deadline; `null` means no due date (never overdue) |
+| `completedAt` | `Date \| null` | Set when moved to `"Done"`, cleared (`null`) when reopened |
+| `assignees` | `[ObjectId]` (`ref: User`) | Subset of `project.members` |
+| `blockedBy` | `[ObjectId]` (`ref: Task`) | Tasks within the **same** `project` that block completion |
+| `alertDismissals` | `[{ user: ObjectId, dismissedAt: Date }]` | Personal overdue alert dismissals; cleared (`[]`) whenever `dueDate` changes |
+| `createdBy` | `ObjectId` (`ref: User`) | Creator reference |
+| `createdAt` | `Date` | Auto-managed timestamp |
+| `updatedAt` | `Date` | Auto-managed timestamp |
+
+### 4. `taskEvents` (Immutable Audit & Comment Timeline)
+| Field | Type | Constraints / Notes |
+|---|---|---|
+| `_id` | `ObjectId` | Primary key |
+| `task` | `ObjectId` (`ref: Task`) | Required, indexed (`{ task: 1, createdAt: 1 }`) |
+| `actor` | `ObjectId` (`ref: User`) | Required user who triggered the change or left the comment |
+| `eventType` | `String` | Required enum: `"task_created"` \| `"field_changed"` \| `"assigned"` \| `"unassigned"` \| `"comment"` |
+| `field` | `String \| null` | Changed field name (e.g. `"status"`, `"dueDate"`, `"assignees"`), or `null` for comments |
+| `oldValue` | `Mixed \| null` | Previous value before change |
+| `newValue` | `Mixed \| null` | New value after change |
+| `commentBody` | `String \| null` | Non-empty string only when `eventType === "comment"` |
+| `metadata` | `Object` | Contextual audit metadata (e.g. `{ reason: "project_member_removed", projectId }`) |
+| `createdAt` | `Date` | Immutable creation timestamp (no `updatedAt`; no edit or delete operations exist) |
+
+---
+
+## One-to-many vs. many-to-many relationships
+
+- **One-to-many:**
+  - `User (1) ──owns──> (0..N) Project` (`project.owner`)
+  - `Project (1) ──contains──> (0..N) Task` (`task.project`)
+  - `Task (1) ──has history──> (1..N) TaskEvent` (`taskEvent.task`)
+  - `User (1) ──authors──> (0..N) TaskEvent` (`taskEvent.actor`)
+- **Many-to-many:**
+  - `Project (0..N) <──membership──> (1..N) User` (stored as `project.members: [ObjectId]`)
+  - `Task (0..N) <──assigned to──> (0..N) User` (stored as `task.assignees: [ObjectId]`)
+  - `Task (0..N) <──blocked by──> (0..N) Task` (self-referential `task.blockedBy: [ObjectId]` within the same project)
+
+---
+
+## Database constraints vs. application-code constraints
+
+- **Enforced by the database (MongoDB / Mongoose schema & indexes on Day 2):**
+  - Unique B-tree indexes on `users.email`, `projects.key`, and `tasks.taskKey` (prevents race-condition duplicates under concurrent requests).
+  - Required fields, string length bounds, regex validation on `projects.key`, and closed enums on `role`, `status`, `priority`, and `eventType`.
+- **Enforced by application service logic (`projectService` / `taskService` in Day 1 mock store and Day 2 Express controllers):**
+  - **Cross-document referential rules:** MongoDB does not execute foreign-key cascade triggers across collections. Application code enforces that:
+    1. `project.owner` is always included in `project.members` (and cannot be removed without transferring ownership first).
+    2. Every ID in `task.assignees` belongs to `project.members`, and removing a user from `project.members` atomically pulls them from all `tasks.assignees` in that project while appending `unassigned` `taskEvents`.
+    3. Every task in `task.blockedBy` belongs to the exact same `project`, and transitioning `In Review -> Done` is rejected if any blocking task is not `Done`.
+    4. Task status changes follow the strict transition graph (`Backlog -> In Progress -> In Review -> Done`, `In Progress/In Review <-> Blocked`, `Done -> In Progress`), and mutations on `isArchived: true` projects are rejected until restored.
+    5. `taskEvents` exposes only insert/read paths—no update or delete endpoints exist for any role.
+
+---
+
+## Deliberate denormalisations
+
+1. **`task.taskKey` (`"FINX-3"`) + `project.taskSeq`:** Storing the formatted human-readable key directly on `tasks` avoids joining `projects` on every task list/CSV query and keeps task keys permanently stable—made safe by locking `project.key` as immutable after creation.
+2. **`task.alertDismissals` embedded subdocument array:** Dismissals only exist for a task's current assignees (typically 1–5 people) and must be wiped atomically (`alertDismissals = []`) whenever `task.dueDate` changes; embedding them on `tasks` makes clearing dismissals on due-date edits a single-document atomic write.
+3. **`task.completedAt` alongside `taskEvents`:** `completedAt` reflects whether/when the task's *current* cycle finished, while historical 8-week throughput queries immutable `taskEvents` (`field: "status", newValue: "Done"`) so reopening a task never rewrites historical completion counts.
+
+---
+
+## What would break first at 100x the data
+
+1. **Per-project task count enrichment & dashboard scans:** At ~150,000 tasks and ~1,000,000 `taskEvents`, scanning all visible tasks in application memory to compute project completion percentages and 8-week charts would saturate Node memory and latency. **Fix:** Replace in-memory scans with indexed MongoDB `$group` / `$facet` aggregation pipelines backed by compound indexes (`{ project: 1, status: 1, dueDate: 1 }` and `{ eventType: 1, field: 1, newValue: 1, createdAt: 1 }`).
+2. **Case-insensitive substring search over task `title` and `description`:** `$regex` substring matching cannot use standard B-tree prefix indexes and degrades into a collection scan over visible projects. **Fix:** Add a MongoDB text index (`{ title: "text", description: "text" }`) or Atlas Search index.
+3. **Unbounded `project.members` array on very large org-wide projects:** Works cleanly for client-services teams (5–50 people per project), but if a single project held 10,000+ members, membership array checks and document growth would warrant extracting a dedicated `projectMemberships` collection indexed on `{ userId: 1, projectId: 1 }`.

@@ -1,6 +1,7 @@
 import apiClient from './apiClient.js'
 import { APP_CONFIG } from '../constants/appConfig.js'
-import { MOCK_DEMO_CREDENTIALS, MOCK_USERS } from '../mocks/mockData.js'
+import { MOCK_DEMO_CREDENTIALS } from '../mocks/mockData.js'
+import { mockStore } from '../mocks/mockStore.js'
 
 const MOCK_SESSION_KEY = 'taskflow_mock_session'
 const REAL_TOKEN_KEY = 'taskflow_token'
@@ -48,7 +49,8 @@ export const authService = {
       )
     }
 
-    const user = MOCK_USERS.find((u) => u._id === matchedCredential.userId)
+    const { users } = mockStore.getState()
+    const user = users.find((u) => u._id === matchedCredential.userId)
     if (!user) {
       throw new Error('Demo user record could not be resolved.')
     }
@@ -88,7 +90,8 @@ export const authService = {
         return null
       }
 
-      const user = MOCK_USERS.find((u) => u._id === parsed.userId)
+      const { users } = mockStore.getState()
+      const user = users.find((u) => u._id === parsed.userId)
       if (!user) {
         localStorage.removeItem(MOCK_SESSION_KEY)
         return null

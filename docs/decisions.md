@@ -42,3 +42,16 @@ below, not necessarily the last one; add a **Later reversed:** line to whichever
 - **Chose:** Defining all weekly dashboard boundaries (`Due This Week`, `Completed This Week`, and the 8-week completion chart) as ISO Monday `00:00:00.000Z` through Sunday `23:59:59.999Z` in UTC, counting every immutable `status -> Done` event (including repeated completions if a task is reopened and completed again), and keeping `kpis.overdueTasks` independent of `task.alertDismissals`.
 - **Rejected:** Browser-local timezone week boundaries, rolling 7-day windows, deriving weekly completions from `task.updatedAt`, or subtracting personal alert dismissals from the Dashboard `Overdue Tasks` KPI.
 - **Why:** On Day 2, `GET /api/dashboard` runs on a UTC Node/Express server while users view the SPA across varied local timezones; standardizing on UTC Monday-to-Sunday prevents off-by-one week mismatches between client and server. Similarly, dismissing a personal alert notification silences an individual's sidebar badge (`alertService`), whereas the portfolio/project Dashboard must always report true operational overdue counts.
+
+
+## Decision 7 — Immutable project keys after creation & ownership-transfer prerequisite before owner removal
+
+- **Chose:** Locking `project.key` as immutable once a project is created (`updateProject` rejects key modifications and the Edit Project form renders `key` read-only), and prohibiting removal of the current `project.owner` from `project.members` unless project ownership is first transferred to another user via Edit Project (which automatically ensures the new owner is in `project.members`).
+- **Rejected:** Allowing managers to rename `project.key` freely after tasks exist, or allowing removal of the project owner and leaving `project.owner` pointing to a non-member / `null`.
+- **Why:** Task identifiers (`FINX-1`, `FINX-2`) are derived from `project.key` and cited in comments, timeline entries, and CSV exports; mutating a project key either breaks historical references or creates mixed-prefix tasks inside one project. Likewise, requiring an explicit ownership transfer before removing an owner guarantees every project always has an accountable owner who is also a valid member of the project.
+
+## Decision 8 — Versioned transactional `mockStore` + portable `node:test` repository regression suite
+
+- **Chose:** Centralizing Day 1 state in `frontend/src/mocks/mockStore.js` (`localStorage["taskflow_mock_db_v1"]` with an automatic in-memory fallback under Node.js) exposing `transact(mutator)` for atomic multi-collection updates, paired with zero-dependency `node:test` suites in `frontend/tests/` using portable relative imports.
+- **Rejected:** Mutating module-level mock arrays in place without persistence, scattering `localStorage` writes across components, or keeping ad-hoc scratch test scripts with machine-specific absolute paths.
+- **Why:** Removing a member from a project must update `projects.members`, pull the user from every matching `tasks.assignees` array, and append immutable `unassigned` records to `taskEvents` as a single consistent unit that immediately updates Dashboard analytics, My Tasks, and Overdue Alerts and survives page reloads. Using Node 24's built-in `node:test` runner keeps regression tests fast, portable across machines, and free of extra npm dependencies.
