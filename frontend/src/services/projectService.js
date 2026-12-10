@@ -488,6 +488,11 @@ export const projectService = {
           task.assignees.includes(cleanUserId)
         ) {
           task.assignees = task.assignees.filter((id) => id !== cleanUserId)
+          if (Array.isArray(task.alertDismissals)) {
+            task.alertDismissals = task.alertDismissals.filter(
+              (entry) => entry.user !== cleanUserId,
+            )
+          }
           task.updatedAt = nowIso
           affectedTaskKeys.push(task.taskKey)
 

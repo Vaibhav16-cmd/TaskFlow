@@ -175,3 +175,22 @@ Authorized Phase 6 (focusing strictly on mandatory assignment requirements witho
 ### What you corrected
 
 - Removed a redundant duplicate assertion line in `frontend/tests/taskDiscoveryAndBulk.test.js` while testing leading-whitespace formula neutralization (`'  =HYPERLINK("http://evil")'`) before running the full `lint`, `test`, and `build` verification pass. All 27 automated tests, `oxlint`, and `vite build` passed with zero warnings or errors on the first run.
+
+
+---
+
+## 9. Phase 7 — Overdue Alerts Workflow, Assignee-Only Dismissal & Reappearance
+
+### Prompt
+
+Established a permanent workflow update (all `git add`, `git commit`, and `git push` operations performed manually by the user in external PowerShell; assistant restricted to read-only Git checks and providing exact manual Git commands at phase completion), then authorized Phase 7: identify non-`Done` tasks with past due dates, show a dynamic active-alert count badge in the sidebar, implement the `/alerts` page in the TaskFlow design system (task key, title, project, priority, due date, overdue duration, navigation to task details), support per-user alert dismissal persisted via `mockStore` across refreshes, ensure dismissed alerts reappear when `dueDate` changes and remains/becomes overdue, exclude completed/deleted/archived/inaccessible tasks, keep sidebar counts synchronized across task/bulk/assignment/membership/archive mutations, add automated regression tests, run `lint`, `test`, and `build`, and update `docs/`.
+
+### What you got
+
+- Before coding, flagged a subtle wording tension between Phase 7 items #2/#10 (which read as strictly assignee-only alert visibility) and Approved Rule #4 / `README.md` Goal #10 / existing Phase 4–5 regression tests (role/project alert visibility + assignee-only dismissal). Confirmed the approved policy (**role/project visibility + assignee-only dismissal**) before writing code.
+- Added `formatOverdueDuration` in `frontend/src/utils/dateUtils.js`, implemented store-backed `getOverdueAlerts` and `dismissAlert` in `frontend/src/services/alertService.js`, added unassignment dismissal cleanup in `taskService.js` and `projectService.js`, synced `MainLayout.jsx` alert counts on route navigation as well as mutations, and replaced the `/alerts` placeholder in `frontend/src/pages/OverdueAlertsPage.jsx` with a complete responsive Alerts view (`Active Alerts`, `Assigned to Me`, `Dismissed by You`, and `All Visible Overdue` tabs).
+- Added `frontend/tests/overdueAlerts.test.js` (`32/32` total tests passing across all 5 suites), passed `oxlint` (`0 warnings, 0 errors` across 69 files), and passed `vite build` (`2938` modules transformed, exit code `0`).
+
+### What you corrected
+
+- **Stale dismissal cleanup on unassignment:** Identified during code inspection that if an assignee dismissed an overdue alert, was unassigned from the task (or removed from the project), and was later re-assigned to that same overdue task without a `dueDate` edit, an unpruned `alertDismissals` entry would suppress their alert on re-assignment. Added cleanup filtering on `task.alertDismissals` across `taskService.updateTask`, `taskService.unassignUser`, `taskService.bulkUpdateTasks` (`remove` and `replace` modes), and `projectService.removeProjectMember`, and verified re-assignment alert reappearance in `overdueAlerts.test.js`.

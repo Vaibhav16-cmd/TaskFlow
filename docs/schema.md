@@ -108,13 +108,14 @@ All four collections use 24-character hex `ObjectId` primary keys (`_id`) and IS
     3. Every task in `task.blockedBy` belongs to the exact same `project` (no self-dependencies, duplicates, deleted targets, or direct reciprocal loops), transitioning `In Review -> Done` is rejected if any blocking task is not `Done`, and soft-deleting a task is rejected (`409`) while any active non-deleted task lists it in `blockedBy`.
     4. Task status changes follow the strict transition graph (`Backlog -> In Progress -> In Review -> Done`, `In Progress/In Review <-> Blocked`, `Done -> In Progress`), and mutations on `isArchived: true` projects are rejected until restored.
     5. `taskEvents` exposes only insert/read paths—no update or delete endpoints exist for any role.
+    6. Overdue alert dismissals (`task.alertDismissals`) only permit entries for users currently listed in `task.assignees` (`403` for non-assignees, including managers not assigned to the task), are pruned for a user whenever that user is unassigned from the task or removed from the project, and are wiped (`[]`) whenever `task.dueDate` changes via single-task or bulk updates.
 
 ---
 
 ## Deliberate denormalisations
 
 1. **`task.taskKey` (`"FINX-3"`) + `project.taskSeq`:** Storing the formatted human-readable key directly on `tasks` avoids joining `projects` on every task list/CSV query and keeps task keys permanently stable—made safe by locking `project.key` as immutable after creation.
-2. **`task.alertDismissals` embedded subdocument array:** Dismissals only exist for a task's current assignees (typically 1–5 people) and must be wiped atomically (`alertDismissals = []`) whenever `task.dueDate` changes; embedding them on `tasks` makes clearing dismissals on due-date edits a single-document atomic write.
+2. **`task.alertDismissals` embedded subdocument array:** Dismissals only exist for a task's current assignees (typically 1–5 people), are pruned on unassignment, and must be wiped atomically (`alertDismissals = []`) whenever `task.dueDate` changes; embedding them on `tasks` makes clearing dismissals on due-date edits or unassignment a single-document atomic write without touching `taskEvents`.
 3. **`task.completedAt` alongside `taskEvents`:** `completedAt` reflects whether/when the task's *current* cycle finished, while historical 8-week throughput queries immutable `taskEvents` (`field: "status", newValue: "Done"`) so reopening a task never rewrites historical completion counts.
 
 ---

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth.js'
 import { alertService } from '../../services/alertService.js'
 import Navbar from './Navbar.jsx'
@@ -7,6 +7,7 @@ import Sidebar from './Sidebar.jsx'
 
 export default function MainLayout() {
   const { user } = useAuth()
+  const location = useLocation()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [overdueAlertCount, setOverdueAlertCount] = useState(0)
 
@@ -40,7 +41,7 @@ export default function MainLayout() {
     return () => {
       isMounted = false
     }
-  }, [user])
+  }, [user, location.pathname])
 
   const handleCloseMobileMenu = useCallback(() => {
     setIsMobileMenuOpen(false)

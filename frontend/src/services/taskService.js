@@ -664,6 +664,11 @@ export const taskService = {
             task.assignees = currentAssignees.filter(
               (uid) => !removeSet.has(uid),
             )
+            if (Array.isArray(task.alertDismissals)) {
+              task.alertDismissals = task.alertDismissals.filter(
+                (entry) => !removeSet.has(entry.user),
+              )
+            }
             task.updatedAt = nowIso
             project.updatedAt = nowIso
 
@@ -732,6 +737,11 @@ export const taskService = {
             }
 
             task.assignees = val.assigneeIds
+            if (Array.isArray(task.alertDismissals)) {
+              task.alertDismissals = task.alertDismissals.filter((entry) =>
+                nextSet.has(entry.user),
+              )
+            }
             task.updatedAt = nowIso
             project.updatedAt = nowIso
 
@@ -1305,6 +1315,11 @@ export const taskService = {
           [...prevSet].some((id) => !nextSet.has(id))
         ) {
           task.assignees = nextAssignees
+          if (Array.isArray(task.alertDismissals)) {
+            task.alertDismissals = task.alertDismissals.filter((entry) =>
+              nextSet.has(entry.user),
+            )
+          }
         }
       }
 
@@ -1552,6 +1567,11 @@ export const taskService = {
 
       const nowIso = new Date().toISOString()
       task.assignees = task.assignees.filter((id) => id !== cleanId)
+      if (Array.isArray(task.alertDismissals)) {
+        task.alertDismissals = task.alertDismissals.filter(
+          (entry) => entry.user !== cleanId,
+        )
+      }
       task.updatedAt = nowIso
 
       draft.taskEvents.push({

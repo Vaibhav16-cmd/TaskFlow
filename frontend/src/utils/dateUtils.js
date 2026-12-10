@@ -110,3 +110,36 @@ export function isPastDue(dueDateIso, nowMs = Date.now()) {
   if (Number.isNaN(ts)) return false
   return ts < nowMs
 }
+
+/**
+ * Formats how long a task has been overdue relative to `nowMs`
+ * (e.g. "6 days, 4 hrs overdue", "1 day overdue", "5 hours overdue", "12 mins overdue").
+ */
+export function formatOverdueDuration(dueDateIso, nowMs = Date.now()) {
+  if (!dueDateIso) return ''
+  const dueMs = new Date(dueDateIso).getTime()
+  if (Number.isNaN(dueMs) || dueMs >= nowMs) return ''
+
+  const elapsedMs = nowMs - dueMs
+  const HOUR_MS = 60 * 60 * 1000
+  const MINUTE_MS = 60 * 1000
+
+  if (elapsedMs >= DAY_MS) {
+    const days = Math.floor(elapsedMs / DAY_MS)
+    const remHours = Math.floor((elapsedMs % DAY_MS) / HOUR_MS)
+    if (days >= 7 || remHours === 0) {
+      return `${days} ${days === 1 ? 'day' : 'days'} overdue`
+    }
+    return `${days} ${days === 1 ? 'day' : 'days'}, ${remHours} ${
+      remHours === 1 ? 'hr' : 'hrs'
+    } overdue`
+  }
+
+  if (elapsedMs >= HOUR_MS) {
+    const hours = Math.floor(elapsedMs / HOUR_MS)
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'} overdue`
+  }
+
+  const mins = Math.max(1, Math.floor(elapsedMs / MINUTE_MS))
+  return `${mins} ${mins === 1 ? 'min' : 'mins'} overdue`
+}
