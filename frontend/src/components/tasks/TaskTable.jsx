@@ -1,4 +1,5 @@
 import { Calendar, CheckCircle2, Link2 } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { TASK_STATUSES } from '../../constants/taskConstants.js'
 import { formatShortUtcDate, isPastDue } from '../../utils/dateUtils.js'
@@ -10,11 +11,34 @@ import StatusBadge from '../common/StatusBadge.jsx'
 export default function TaskTable({
   tasks = [],
   showProjectColumn = true,
+  selectable = false,
+  selectedTaskIds = [],
+  onToggleTask = null,
+  onToggleAllPage = null,
   emptyIcon,
   emptyTitle = 'No tasks found',
   emptyDescription = 'Tasks will appear here once created.',
   emptyAction = null,
 }) {
+  const headerCheckboxRef = useRef(null)
+
+  const selectedSet = new Set(selectedTaskIds)
+  const pageTaskIds = tasks.map((t) => t._id)
+  const allPageSelected =
+    selectable &&
+    pageTaskIds.length > 0 &&
+    pageTaskIds.every((id) => selectedSet.has(id))
+  const somePageSelected =
+    selectable &&
+    pageTaskIds.some((id) => selectedSet.has(id)) &&
+    !allPageSelected
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = somePageSelected
+    }
+  }, [somePageSelected])
+
   if (tasks.length === 0) {
     return (
       <EmptyState
@@ -32,6 +56,22 @@ export default function TaskTable({
         <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
           <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
             <tr>
+              {selectable && (
+                <th scope="col" className="w-11 pl-4 pr-2 py-3">
+                  <input
+                    ref={headerCheckboxRef}
+                    type="checkbox"
+                    aria-label="Select all tasks on current page"
+                    checked={allPageSelected}
+                    onChange={(e) => {
+                      if (typeof onToggleAllPage === 'function') {
+                        onToggleAllPage(pageTaskIds, e.target.checked)
+                      }
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer"
+                  />
+                </th>
+              )}
               {showProjectColumn && (
                 <th scope="col" className="px-5 py-3 whitespace-nowrap">
                   Project
@@ -66,13 +106,34 @@ export default function TaskTable({
               const unfinishedBlockers = blockers.filter(
                 (b) => b.status !== TASK_STATUSES.DONE,
               )
+              const isRowSelected = selectable && selectedSet.has(task._id)
 
               return (
                 <tr
                   key={task._id}
                   data-testid={`task-row-${task.taskKey}`}
-                  className="hover:bg-slate-50/80 transition-colors"
+                  className={`transition-colors ${
+                    isRowSelected
+                      ? 'bg-indigo-50/50 hover:bg-indigo-50/80'
+                      : 'hover:bg-slate-50/80'
+                  }`}
                 >
+                  {selectable && (
+                    <td className="w-11 pl-4 pr-2 py-3.5 whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select task ${task.taskKey}`}
+                        checked={isRowSelected}
+                        onChange={() => {
+                          if (typeof onToggleTask === 'function') {
+                            onToggleTask(task._id)
+                          }
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer"
+                      />
+                    </td>
+                  )}
+
                   {showProjectColumn && (
                     <td className="px-5 py-3.5 whitespace-nowrap">
                       {task.projectDetails ? (

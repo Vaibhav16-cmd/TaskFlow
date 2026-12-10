@@ -97,8 +97,9 @@ All four collections use 24-character hex `ObjectId` primary keys (`_id`) and IS
 
 ## Database constraints vs. application-code constraints
 
-- **Enforced by the database (MongoDB / Mongoose schema & indexes on Day 2):**
+- **Enforced by the database (MongoDB / Mongoose schema & indexes when backend is implemented):**
   - Unique B-tree indexes on `users.email`, `projects.key`, and `tasks.taskKey` (prevents race-condition duplicates under concurrent requests).
+  - Planned compound query indexes on `tasks` for discovery/pagination (`{ project: 1, isDeleted: 1, status: 1, priority: 1 }`, `{ project: 1, isDeleted: 1, dueDate: 1 }`, `{ project: 1, isDeleted: 1, updatedAt: -1 }`, `{ assignees: 1, isDeleted: 1 }`) and `{ task: 1, createdAt: 1, _id: 1 }` on `taskEvents`.
   - Required fields, string length bounds, regex validation on `projects.key`, and closed enums on `role`, `status`, `priority`, and `eventType`.
 - **Enforced by application service logic (`projectService` / `taskService` in Day 1 mock store and Day 2 Express controllers):**
   - **Cross-document referential rules:** MongoDB does not execute foreign-key cascade triggers across collections. Application code enforces that:

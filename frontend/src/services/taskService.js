@@ -15,6 +15,11 @@ import {
   validateTaskAssignees,
   validateTaskDependencies,
 } from '../utils/taskLifecycle.js'
+import { generateTasksCsv } from '../utils/csvExport.js'
+import {
+  filterAndSortTasks,
+  paginateTasks,
+} from '../utils/taskQueryEngine.js'
 
 const delay = (ms = 90) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -192,13 +197,48 @@ function enrichTimelineEvent(event, userMap, taskMap) {
   }
 }
 
+function getScopedEnrichedActiveTasks(state, actor) {
+  const { projects, tasks, users } = state
+  const visibleActiveProjectMap = new Map(
+    projects
+      .filter(
+        (project) =>
+          !project.isArchived && canUserAccessProject(project, actor),
+      )
+      .map((project) => [project._id, project]),
+  )
+
+  const tasksByProject = new Map()
+  for (const t of tasks) {
+    if (!tasksByProject.has(t.project)) {
+      tasksByProject.set(t.project, [])
+    }
+    tasksByProject.get(t.project).push(t)
+  }
+
+  return tasks
+    .filter(
+      (task) => !task.isDeleted && visibleActiveProjectMap.has(task.project),
+    )
+    .map((task) =>
+      enrichTask(
+        task,
+        visibleActiveProjectMap.get(task.project),
+        users,
+        tasksByProject.get(task.project) || [],
+      ),
+    )
+}
+
 /**
  * Task Management Service.
  *
  * Future Day 2 Express REST API contracts:
  * - `POST   /api/projects/:projectId/tasks`                -> `{ task: TaskDTO }`
  * - `GET    /api/projects/:projectId/tasks`                -> `{ tasks: TaskDTO[] }`
- * - `GET    /api/tasks`                                    -> `{ tasks: TaskDTO[] }`
+ * - `GET    /api/tasks`                                    -> `{ tasks: TaskDTO[], pagination?: PaginationDTO }`
+ * - `GET    /api/tasks/export`                             -> `text/csv` (all filtered/sorted matches)
+ * - `POST   /api/tasks/bulk`                               -> `{ summary: BulkSummaryDTO, results: BulkItemResultDTO[] }`
  * - `GET    /api/tasks/my`                                 -> `{ tasks: TaskDTO[] }`
  * - `GET    /api/tasks/:taskId`                            -> `{ task: TaskDTO }`
  * - `PATCH  /api/tasks/:taskId`                            -> `{ task: TaskDTO }`
@@ -234,42 +274,578 @@ export const taskService = {
     await delay()
     if (!currentUser) return []
 
-    const { projects, tasks, users } = mockStore.getState()
-    const actor = resolveStoredActor(currentUser, users)
+    const state = mockStore.getState()
+    const actor = resolveStoredActor(currentUser, state.users)
 
-    const visibleActiveProjectMap = new Map(
-      projects
-        .filter(
-          (project) =>
-            !project.isArchived && canUserAccessProject(project, actor),
-        )
-        .map((project) => [project._id, project]),
+    return getScopedEnrichedActiveTasks(state, actor).sort(
+      (a, b) =>
+        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
     )
+  },
 
-    const tasksByProject = new Map()
-    for (const t of tasks) {
-      if (!tasksByProject.has(t.project)) {
-        tasksByProject.set(t.project, [])
-      }
-      tasksByProject.get(t.project).push(t)
+  /**
+   * Shared Task Discovery Query Service (Phase 6).
+   * Applies authorization + active-project + soft-delete scoping first,
+   * then case-insensitive text search and multi-criteria filters,
+   * deterministic sorting (`dueDate`, `priority`, `updatedAt`), and pagination.
+   */
+  async queryTasks(queryParams = {}, currentUser) {
+    if (!APP_CONFIG.useMockApi) {
+      const response = await apiClient.get('/tasks', { params: queryParams })
+      return response.data
     }
 
-    return tasks
-      .filter(
-        (task) => !task.isDeleted && visibleActiveProjectMap.has(task.project),
+    await delay(70)
+    assertAuthenticated(currentUser)
+
+    const state = mockStore.getState()
+    const actor = assertAuthenticated(currentUser, state.users)
+    const scopedTasks = getScopedEnrichedActiveTasks(state, actor)
+    const nowMs =
+      queryParams?._nowMs !== undefined
+        ? Number(queryParams._nowMs)
+        : Date.now()
+
+    const sortedTasks = filterAndSortTasks(scopedTasks, queryParams, nowMs)
+    return paginateTasks(sortedTasks, queryParams?.page, queryParams?.limit)
+  },
+
+  /**
+   * Filtered & Sorted Full-Result CSV Export (Phase 6).
+   * Exports ALL matching tasks across every page while enforcing identical
+   * role, archive, and soft-delete visibility rules as `queryTasks`.
+   */
+  async exportTasksCsv(queryParams = {}, currentUser) {
+    if (!APP_CONFIG.useMockApi) {
+      const response = await apiClient.get('/tasks/export', {
+        params: queryParams,
+        responseType: 'text',
+      })
+      const dateStamp = new Date().toISOString().slice(0, 10)
+      return {
+        csvContent: response.data,
+        filename: `taskflow-tasks-${dateStamp}.csv`,
+      }
+    }
+
+    await delay(60)
+    assertAuthenticated(currentUser)
+
+    const state = mockStore.getState()
+    const actor = assertAuthenticated(currentUser, state.users)
+    const scopedTasks = getScopedEnrichedActiveTasks(state, actor)
+    const nowMs =
+      queryParams?._nowMs !== undefined
+        ? Number(queryParams._nowMs)
+        : Date.now()
+
+    const matchedTasks = filterAndSortTasks(scopedTasks, queryParams, nowMs)
+    const csvContent = generateTasksCsv(matchedTasks, nowMs)
+    const dateStamp = new Date(nowMs).toISOString().slice(0, 10)
+
+    return {
+      csvContent,
+      filename: `taskflow-tasks-${dateStamp}.csv`,
+      exportedCount: matchedTasks.length,
+    }
+  },
+
+  /**
+   * Bulk Task Operations with Per-Task Independent Validation & Partial Success (Phase 6).
+   * Supports:
+   * - `action: 'status'`    (`status`: target status or `'UNBLOCK'`)
+   * - `action: 'assignees'` (`mode`: `'add' | 'remove' | 'replace'`, `userIds`: string[])
+   * - `action: 'dueDate'`   (`dueDate`: YYYY-MM-DD / ISO string, or `null` / `''` to clear)
+   */
+  async bulkUpdateTasks(payload, currentUser) {
+    if (!APP_CONFIG.useMockApi) {
+      const response = await apiClient.post('/tasks/bulk', payload)
+      return response.data
+    }
+
+    await delay(90)
+    assertAuthenticated(currentUser)
+
+    const rawIds = Array.isArray(payload?.taskIds) ? payload.taskIds : []
+    const uniqueTaskIds = Array.from(
+      new Set(rawIds.map((id) => String(id || '').trim()).filter(Boolean)),
+    )
+    if (uniqueTaskIds.length === 0) {
+      throw createServiceError(
+        'Select at least one task for a bulk operation.',
+        400,
       )
-      .sort(
-        (a, b) =>
-          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+    }
+
+    const action = String(payload?.action || '').trim()
+    if (!['status', 'assignees', 'dueDate'].includes(action)) {
+      throw createServiceError(
+        'Unsupported bulk operation. Expected status, assignees, or dueDate.',
+        400,
       )
-      .map((task) =>
-        enrichTask(
-          task,
-          visibleActiveProjectMap.get(task.project),
-          users,
-          tasksByProject.get(task.project) || [],
-        ),
+    }
+
+    let rawTargetStatus = ''
+    if (action === 'status') {
+      rawTargetStatus = String(payload?.status || '').trim()
+      if (!rawTargetStatus) {
+        throw createServiceError(
+          'Target status is required for bulk status update.',
+          400,
+        )
+      }
+    }
+
+    let assigneeMode = 'add'
+    let cleanUserIds = []
+    if (action === 'assignees') {
+      assigneeMode = String(payload?.mode || 'add').trim()
+      if (!['add', 'remove', 'replace'].includes(assigneeMode)) {
+        throw createServiceError(
+          'Bulk assignee mode must be add, remove, or replace.',
+          400,
+        )
+      }
+      const rawUsers = Array.isArray(payload?.userIds) ? payload.userIds : []
+      cleanUserIds = Array.from(
+        new Set(rawUsers.map((id) => String(id || '').trim()).filter(Boolean)),
       )
+      if (
+        (assigneeMode === 'add' || assigneeMode === 'remove') &&
+        cleanUserIds.length === 0
+      ) {
+        throw createServiceError(
+          'Select at least one team member to add or remove.',
+          400,
+        )
+      }
+    }
+
+    let dueResult = { valid: true, iso: null }
+    if (action === 'dueDate') {
+      dueResult = normalizeTaskDueDate(payload?.dueDate)
+      if (!dueResult.valid) {
+        throw createServiceError(dueResult.reason, 400)
+      }
+    }
+
+    return mockStore.transact((draft) => {
+      const actor = assertAuthenticated(currentUser, draft.users)
+      const projectMap = new Map(draft.projects.map((p) => [p._id, p]))
+      const userMap = new Map(draft.users.map((u) => [u._id, u]))
+      // Snapshot pre-batch task states so blocker checks remain deterministic regardless of selection order
+      const preBatchTaskMap = new Map(
+        draft.tasks.map((t) => [t._id, { ...t }]),
+      )
+      const liveTaskMap = new Map(draft.tasks.map((t) => [t._id, t]))
+
+      const nowIso = new Date().toISOString()
+      const results = []
+
+      for (const taskId of uniqueTaskIds) {
+        const task = liveTaskMap.get(taskId)
+        if (!task) {
+          results.push({
+            taskId,
+            taskKey: taskId,
+            title: 'Unknown task',
+            success: false,
+            message: null,
+            reason: 'Task does not exist.',
+          })
+          continue
+        }
+
+        const project = projectMap.get(task.project)
+        if (!project || !canUserAccessProject(project, actor)) {
+          results.push({
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: false,
+            message: null,
+            reason:
+              'You do not have permission to modify tasks in this project.',
+          })
+          continue
+        }
+
+        if (task.isDeleted) {
+          results.push({
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: false,
+            message: null,
+            reason: 'Deleted tasks are read-only and cannot be modified.',
+          })
+          continue
+        }
+
+        if (project.isArchived) {
+          results.push({
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: false,
+            message: null,
+            reason: `Project ${project.key} is archived and read-only.`,
+          })
+          continue
+        }
+
+        if (action === 'status') {
+          let resolvedTargetStatus = rawTargetStatus
+          if (rawTargetStatus === 'UNBLOCK') {
+            if (task.status !== TASK_STATUSES.BLOCKED) {
+              results.push({
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                message: null,
+                reason: `Task ${task.taskKey} is currently "${task.status}"; only Blocked tasks can be unblocked.`,
+              })
+              continue
+            }
+            resolvedTargetStatus = task.blockedFromStatus || ''
+          }
+
+          const blockerTasks = (task.blockedBy || [])
+            .map((id) => preBatchTaskMap.get(id))
+            .filter((b) => b && !b.isDeleted)
+
+          const check = validateStatusTransition(
+            task,
+            resolvedTargetStatus,
+            blockerTasks,
+            nowIso,
+          )
+
+          if (!check.valid) {
+            results.push({
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: false,
+              message: null,
+              reason: check.reason,
+            })
+            continue
+          }
+
+          const previousStatus = task.status
+          task.status = check.nextFields.status
+          task.blockedFromStatus = check.nextFields.blockedFromStatus
+          task.completedAt = check.nextFields.completedAt
+          task.updatedAt = nowIso
+          project.updatedAt = nowIso
+
+          draft.taskEvents.push({
+            _id: generateMockObjectId(),
+            task: task._id,
+            actor: actor._id,
+            eventType: 'field_changed',
+            field: 'status',
+            oldValue: previousStatus,
+            newValue: task.status,
+            commentBody: null,
+            createdAt: nowIso,
+          })
+
+          results.push({
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: true,
+            message: `Status changed from ${previousStatus} to ${task.status}.`,
+            reason: null,
+          })
+        } else if (action === 'assignees') {
+          const currentAssignees = Array.isArray(task.assignees)
+            ? task.assignees
+            : []
+          const currentSet = new Set(currentAssignees)
+
+          if (assigneeMode === 'add') {
+            const val = validateTaskAssignees({
+              assigneeIds: cleanUserIds,
+              project,
+              allUsers: draft.users,
+            })
+            if (!val.valid) {
+              results.push({
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                message: null,
+                reason: val.reason,
+              })
+              continue
+            }
+
+            const addedUsers = val.assigneeIds.filter(
+              (uid) => !currentSet.has(uid),
+            )
+            if (addedUsers.length === 0) {
+              results.push({
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                message: null,
+                reason:
+                  'Selected team member(s) are already assigned to this task.',
+              })
+              continue
+            }
+
+            task.assignees = [...currentAssignees, ...addedUsers]
+            task.updatedAt = nowIso
+            project.updatedAt = nowIso
+
+            for (const uid of addedUsers) {
+              draft.taskEvents.push({
+                _id: generateMockObjectId(),
+                task: task._id,
+                actor: actor._id,
+                eventType: 'assigned',
+                field: 'assignees',
+                oldValue: null,
+                newValue: uid,
+                commentBody: null,
+                createdAt: nowIso,
+              })
+            }
+
+            const addedNames = addedUsers
+              .map((uid) => userMap.get(uid)?.name || uid)
+              .join(', ')
+            results.push({
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: true,
+              message: `Assigned ${addedNames}.`,
+              reason: null,
+            })
+          } else if (assigneeMode === 'remove') {
+            const unknownUser = cleanUserIds.find((uid) => !userMap.has(uid))
+            if (unknownUser) {
+              results.push({
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                message: null,
+                reason: 'Selected assignee does not exist.',
+              })
+              continue
+            }
+
+            const removeSet = new Set(cleanUserIds)
+            const removedUsers = currentAssignees.filter((uid) =>
+              removeSet.has(uid),
+            )
+            if (removedUsers.length === 0) {
+              results.push({
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                message: null,
+                reason:
+                  'Selected team member(s) are not currently assigned to this task.',
+              })
+              continue
+            }
+
+            task.assignees = currentAssignees.filter(
+              (uid) => !removeSet.has(uid),
+            )
+            task.updatedAt = nowIso
+            project.updatedAt = nowIso
+
+            for (const uid of removedUsers) {
+              draft.taskEvents.push({
+                _id: generateMockObjectId(),
+                task: task._id,
+                actor: actor._id,
+                eventType: 'unassigned',
+                field: 'assignees',
+                oldValue: uid,
+                newValue: null,
+                commentBody: null,
+                createdAt: nowIso,
+              })
+            }
+
+            const removedNames = removedUsers
+              .map((uid) => userMap.get(uid)?.name || uid)
+              .join(', ')
+            results.push({
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: true,
+              message: `Unassigned ${removedNames}.`,
+              reason: null,
+            })
+          } else {
+            // replace mode
+            const val = validateTaskAssignees({
+              assigneeIds: cleanUserIds,
+              project,
+              allUsers: draft.users,
+            })
+            if (!val.valid) {
+              results.push({
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                message: null,
+                reason: val.reason,
+              })
+              continue
+            }
+
+            const nextSet = new Set(val.assigneeIds)
+            const addedUsers = val.assigneeIds.filter(
+              (uid) => !currentSet.has(uid),
+            )
+            const removedUsers = currentAssignees.filter(
+              (uid) => !nextSet.has(uid),
+            )
+
+            if (addedUsers.length === 0 && removedUsers.length === 0) {
+              results.push({
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                message: null,
+                reason: 'Task already has the exact selected assignee set.',
+              })
+              continue
+            }
+
+            task.assignees = val.assigneeIds
+            task.updatedAt = nowIso
+            project.updatedAt = nowIso
+
+            for (const uid of addedUsers) {
+              draft.taskEvents.push({
+                _id: generateMockObjectId(),
+                task: task._id,
+                actor: actor._id,
+                eventType: 'assigned',
+                field: 'assignees',
+                oldValue: null,
+                newValue: uid,
+                commentBody: null,
+                createdAt: nowIso,
+              })
+            }
+
+            for (const uid of removedUsers) {
+              draft.taskEvents.push({
+                _id: generateMockObjectId(),
+                task: task._id,
+                actor: actor._id,
+                eventType: 'unassigned',
+                field: 'assignees',
+                oldValue: uid,
+                newValue: null,
+                commentBody: null,
+                createdAt: nowIso,
+              })
+            }
+
+            const summaryLabel =
+              val.assigneeIds.length === 0
+                ? 'Cleared all assignees.'
+                : `Replaced assignees with ${val.assigneeIds
+                    .map((uid) => userMap.get(uid)?.name || uid)
+                    .join(', ')}.`
+
+            results.push({
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: true,
+              message: summaryLabel,
+              reason: null,
+            })
+          }
+        } else if (action === 'dueDate') {
+          const nextDueIso = dueResult.iso
+          const isSameDue =
+            (task.dueDate === null && nextDueIso === null) ||
+            (Boolean(task.dueDate) &&
+              Boolean(nextDueIso) &&
+              new Date(task.dueDate).getTime() ===
+                new Date(nextDueIso).getTime())
+
+          if (isSameDue) {
+            results.push({
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: false,
+              message: null,
+              reason: nextDueIso
+                ? `Task already has due date ${nextDueIso.slice(0, 10)}.`
+                : 'Task already has no due date.',
+            })
+            continue
+          }
+
+          const previousDue = task.dueDate
+          task.dueDate = nextDueIso
+          // Approved Rule #5: reset personal alert dismissals whenever dueDate actually changes
+          task.alertDismissals = []
+          task.updatedAt = nowIso
+          project.updatedAt = nowIso
+
+          draft.taskEvents.push({
+            _id: generateMockObjectId(),
+            task: task._id,
+            actor: actor._id,
+            eventType: 'field_changed',
+            field: 'dueDate',
+            oldValue: previousDue,
+            newValue: nextDueIso,
+            commentBody: null,
+            createdAt: nowIso,
+          })
+
+          results.push({
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: true,
+            message: nextDueIso
+              ? `Due date set to ${nextDueIso.slice(0, 10)}.`
+              : 'Due date cleared.',
+            reason: null,
+          })
+        }
+      }
+
+      const succeededCount = results.filter((r) => r.success).length
+      const failedCount = results.length - succeededCount
+
+      return {
+        summary: {
+          totalRequested: results.length,
+          succeededCount,
+          failedCount,
+        },
+        results,
+      }
+    })
   },
 
   async getMyActiveTasks(currentUser) {

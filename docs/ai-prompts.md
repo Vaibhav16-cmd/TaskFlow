@@ -155,3 +155,23 @@ Confirmed manual frontend testing of Phase 5 completed across task creation, edi
 
 - **Store-backed canonical role lookup (`resolveStoredActor`):** During the pre-commit authorization audit, noted that `projectService`, `taskService`, and `dashboardService` inspected `currentUser.role` directly from the caller-passed object rather than resolving the user's stored record from `mockStore.users` by `_id`. Hardened all three services to look up the canonical user record from `mockStore.users` (matching how Day 2 Express JWT middleware resolves `User.findById(decoded.sub)`), and added regression assertions confirming a forged `{ ...priyaMember, role: "manager" }` caller object is still rejected with `403`.
 - **Deterministic same-millisecond timeline ordering:** Added `String(a._id).localeCompare(String(b._id))` as a secondary sort tie-breaker in `taskService.getTaskEvents()` so events created inside the same atomic millisecond (e.g., `task_created` followed by initial `assigned` and `dependency_added`) sort identically to MongoDB's `{ createdAt: 1, _id: 1 }`.
+
+
+---
+
+## 8. Phase 6 — Task Discovery, Advanced Filtering, Pagination, Bulk Operations & CSV Export
+
+### Prompt
+
+Authorized Phase 6 (focusing strictly on mandatory assignment requirements without optional/stretch features, UI redesigns, or bundle optimizations): implement a shared task-query service supporting case-insensitive search across `title` and `description`, filters (`project`, `status`, `assignee`, `priority`, `overdue`), deterministic sorting (`dueDate`, `priority`, `updatedAt` asc/desc with sensible missing due-date handling), pagination with total matching count, and role/archive/soft-delete visibility; extend `AllTasksPage` with search, filters, sorting, matching count, pagination, row and current-page select-all checkboxes (preventing stale/hidden selections on filter/page changes), bulk action toolbar, and CSV export; implement partial-success bulk status, assignee, and due-date operations reusing existing lifecycle/service rules and recording immutable timeline events only for succeeded updates; implement filtered/sorted CSV export across all matching pages with RFC-4180 escaping and spreadsheet formula-injection protection; add automated regression tests (`lint`, `test`, `build`); update `docs/` clearly distinguishing mock-mode frontend validation from real Express/MongoDB execution; commit Phase 6 and attempt a normal GitHub push without disabling SSL verification.
+
+### What you got
+
+- Created `frontend/src/utils/taskQueryEngine.js` (`NULLS LAST` `dueDate` sorting, deterministic tie-breakers, `filterAndSortTasks`, `paginateTasks`) and `frontend/src/utils/csvExport.js` (RFC-4180 quoting + OWASP `' ` prefixing for `=`, `+`, `-`, `@`, `\t`, `\r` triggers, including after leading spaces).
+- Extended `frontend/src/services/taskService.js` with `queryTasks`, `bulkUpdateTasks` (independent per-task validation against pre-batch blocker snapshots across `status`/`UNBLOCK`, `assignees` `add`/`remove`/`replace`, and `dueDate` set/clear with `alertDismissals` reset), and `exportTasksCsv` (all filtered/sorted matches across pages).
+- Built `Pagination.jsx`, `TaskFilterBar.jsx`, `BulkActionBar.jsx`, and `BulkResultModal.jsx`, and upgraded `TaskTable.jsx` (optional checkbox column with indeterminate header checkbox) and `AllTasksPage.jsx` (clearing selections and resetting to page 1 on filter/sort/page changes).
+- Added `frontend/tests/taskDiscoveryAndBulk.test.js` covering all 14 Phase 6 test areas (`27/27` total tests passing across 4 suites), verified `oxlint` (`0 warnings, 0 errors` across 68 files), and verified `vite build` (`2938` modules transformed, exit code `0`).
+
+### What you corrected
+
+- Removed a redundant duplicate assertion line in `frontend/tests/taskDiscoveryAndBulk.test.js` while testing leading-whitespace formula neutralization (`'  =HYPERLINK("http://evil")'`) before running the full `lint`, `test`, and `build` verification pass. All 27 automated tests, `oxlint`, and `vite build` passed with zero warnings or errors on the first run.
