@@ -237,3 +237,24 @@ Reported verified live MongoDB Atlas results (`taskflow` main database and `task
 ### What you corrected
 
 - Suppressed spurious `[db] MongoDB connection disconnected.` console warnings during intentional `disconnectDatabase()` teardown by tracking an `isIntentionalDisconnect` flag in `backend/src/config/db.js`, while preserving runtime disconnect warnings for unexpected connection drops.
+
+
+---
+
+## 12. Phase 9 — Real Authentication, Role-Based Authorization & Project Management APIs
+
+### Prompt
+
+Authorized Phase 9: inspect existing docs, frontend service contracts, and Phase 8 backend modules; implement real MongoDB email/password login (`POST /api/auth/login`) and current-user session lookup (`GET /api/auth/me`) with `bcryptjs` and `jsonwebtoken` (`JWT_EXPIRES_IN`, generic invalid-credential messages, zero secret/hash exposure); build reusable JWT `requireAuth`, `requireRole`/`requireManager`, and project-access helpers resolving canonical user roles from MongoDB rather than client/token claims; implement role-scoped `GET /api/users`; implement complete Project Management endpoints (`GET /api/projects`, `GET /api/projects/:projectId`, `POST /api/projects`, `PATCH /api/projects/:projectId`, `POST /api/projects/:projectId/members`, `DELETE /api/projects/:projectId/members/:userId`, `PATCH /api/projects/:projectId/archive`, `PATCH /api/projects/:projectId/restore`) with anti-mass-assignment allow-lists, immutable project keys, owner protection, and transactional task unassignment + immutable `unassigned` event creation on member removal; add a 29-scenario security and integration test suite against isolated `taskflow_test` (never `taskflow`, never `dropDatabase()`); run all backend and frontend tests, lint, and build; update `docs/`; and audit changed files via read-only Git checks only.
+
+### What you got
+
+- Implemented `backend/src/utils/jwtUtils.js` (`HS256`-pinned `signAccessToken` / `verifyAccessToken`), `backend/src/middleware/authMiddleware.js` (`requireAuth`, `requireRole`, `requireManager`, `canUserAccessProject`, `assertProjectAccess`, `sanitizeUser`), and `authService` / `authController` / `authRoutes` (`POST /api/auth/login` with dummy-hash timing protection, `GET /api/auth/me`).
+- Implemented role-scoped `userService` / `userController` / `userRoutes` (`GET /api/users`: full sanitized directory for Managers; co-project teammates + self only for Members).
+- Implemented `projectService` / `projectController` / `projectRoutes` matching every frontend `ProjectDTO` property (`owner` string ID + `ownerDetails`, `members` string IDs + `memberDetails`, `memberTaskCounts`, `taskStats`, `status`), strict field allow-listing, immutable `key`, archive/restore read-only guards, and MongoDB replica-set ACID transactional `removeProjectMember` (`session.withTransaction` cascading task `$pull` unassignments, pruning `alertDismissals`, and inserting immutable `unassigned` `TaskEvent` records).
+- Added `backend/tests/authAndProjects.test.js` verifying all 29 authentication, JWT edge-case, role-impersonation, mass-assignment, project CRUD, membership cascade, and archive/restore scenarios against `taskflow_test`.
+- Verified `npm --prefix backend test` (`15/15` passing across 4 suites, clean exit code `0`), `npm --prefix frontend test` (`32/32` passing), `npm --prefix frontend run lint` (`0 warnings, 0 errors`), and `npm --prefix frontend run build` (`exit code 0`).
+
+### What you corrected
+
+- **Sequential test-file concurrency (`--test-concurrency=1`):** Before running the expanded multi-file backend test runner, identified that Node's `node --test` executes separate test files in parallel child processes by default, which would cause `modelsAndSecurity.test.js` and `authAndProjects.test.js` to run `cleanupIsolatedTestFixtures()` concurrently against the shared `taskflow_test` database. Added `--test-concurrency=1` in `backend/package.json` so database integration suites execute sequentially and deterministically without fixture races.

@@ -8,7 +8,7 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seeds/seedDatabase.js",
-    "test": "node --test --test-timeout=45000 ./tests/foundationAndApi.test.js ./tests/modelsAndSecurity.test.js"
+    "test": "node --test --test-concurrency=1 --test-timeout=45000 ./tests/foundationAndApi.test.js ./tests/modelsAndSecurity.test.js ./tests/authAndProjects.test.js"
   },
   "engines": {
     "node": ">=20.0.0"
