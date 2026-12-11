@@ -9,6 +9,10 @@ import {
   restoreProjectHandler,
   updateProjectHandler,
 } from '../controllers/projectController.js'
+import {
+  createProjectTaskHandler,
+  getProjectTasksHandler,
+} from '../controllers/taskController.js'
 import { requireAuth, requireManager } from '../middleware/authMiddleware.js'
 import { validateObjectIdParams } from '../middleware/validateRequest.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
@@ -59,6 +63,18 @@ router.patch(
   requireManager,
   validateObjectIdParams('projectId'),
   asyncHandler(restoreProjectHandler),
+)
+
+router.get(
+  '/:projectId/tasks',
+  validateObjectIdParams('projectId'),
+  asyncHandler(getProjectTasksHandler),
+)
+
+router.post(
+  '/:projectId/tasks',
+  validateObjectIdParams('projectId'),
+  asyncHandler(createProjectTaskHandler),
 )
 
 export default router
