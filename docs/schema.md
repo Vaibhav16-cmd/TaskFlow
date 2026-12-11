@@ -54,10 +54,11 @@ All four collections use 24-character hex `ObjectId` primary keys (`_id`) and IS
 | `blockedFromStatus` | `String \| null` | `"In Progress"` \| `"In Review"` when `status === "Blocked"`, else `null` |
 | `priority` | `String` | Required enum: `"low"` \| `"medium"` \| `"high"` \| `"urgent"` |
 | `dueDate` | `Date \| null` | Optional deadline; `null` means no due date (never overdue) |
+| `dueDateRevision` | `Number` | Monotonic counter (`default: 0, min: 0`) incremented alongside clearing `alertDismissals = []` whenever `dueDate` changes |
 | `completedAt` | `Date \| null` | Set when moved to `"Done"`, cleared (`null`) when reopened |
-| `assignees` | `[ObjectId]` (`ref: User`) | Subset of `project.members` |
-| `blockedBy` | `[ObjectId]` (`ref: Task`) | Tasks within the **same** `project` that block completion |
-| `alertDismissals` | `[{ user: ObjectId, dismissedAt: Date }]` | Personal overdue alert dismissals; cleared (`[]`) whenever `dueDate` changes |
+| `assignees` | `[ObjectId]` (`ref: User`) | Deduplicated subset of `project.members` |
+| `blockedBy` | `[ObjectId]` (`ref: Task`) | Deduplicated non-self tasks within the **same** `project` that block completion |
+| `alertDismissals` | `[{ user: ObjectId, dismissedAt: Date, dueDateRevision: Number }]` | Per-user overdue alert dismissals (`_id: false`, unique per `user`); cleared (`[]`) whenever `dueDate` changes |
 | `isDeleted` | `Boolean` | Default `false`; manager-only soft deletion preserves audit/completion history while excluding the task from active lists, project progress, alerts, and current-state KPIs |
 | `deletedAt` | `Date \| null` | Timestamp of soft deletion (`null` while active) |
 | `deletedBy` | `ObjectId \| null` (`ref: User`) | Manager who soft-deleted the task |
@@ -97,10 +98,14 @@ All four collections use 24-character hex `ObjectId` primary keys (`_id`) and IS
 
 ## Database constraints vs. application-code constraints
 
-- **Enforced by the database (MongoDB / Mongoose schema & indexes when backend is implemented):**
-  - Unique B-tree indexes on `users.email`, `projects.key`, and `tasks.taskKey` (prevents race-condition duplicates under concurrent requests).
-  - Planned compound query indexes on `tasks` for discovery/pagination (`{ project: 1, isDeleted: 1, status: 1, priority: 1 }`, `{ project: 1, isDeleted: 1, dueDate: 1 }`, `{ project: 1, isDeleted: 1, updatedAt: -1 }`, `{ assignees: 1, isDeleted: 1 }`) and `{ task: 1, createdAt: 1, _id: 1 }` on `taskEvents`.
-  - Required fields, string length bounds, regex validation on `projects.key`, and closed enums on `role`, `status`, `priority`, and `eventType`.
+- **Enforced by the database & Mongoose model layer (`backend/src/models/{User,Project,Task,TaskEvent}.js`):**
+  - **Unique B-tree indexes:** `idx_users_email_unique` (`{ email: 1 }`), `idx_projects_key_unique` (`{ key: 1 }`), and `idx_tasks_taskKey_unique` (`{ taskKey: 1 }`).
+  - **Compound operational & deterministic-sort indexes (non-redundant, with `_id: 1` tie-breakers):**
+    - `users`: `{ role: 1, name: 1 }` (`idx_users_role_name`).
+    - `projects`: `{ isArchived: 1, members: 1, updatedAt: -1, _id: 1 }` (`idx_projects_archived_members_updated`), `{ isArchived: 1, updatedAt: -1, _id: 1 }` (`idx_projects_archived_updated`), and `{ owner: 1 }` (`idx_projects_owner`).
+    - `tasks`: `{ project: 1, isDeleted: 1, status: 1, priority: 1, _id: 1 }` (`idx_tasks_project_status_priority`), `{ project: 1, isDeleted: 1, dueDate: 1, _id: 1 }` (`idx_tasks_project_dueDate`), `{ project: 1, isDeleted: 1, updatedAt: -1, _id: 1 }` (`idx_tasks_project_updatedAt`), `{ assignees: 1, isDeleted: 1, dueDate: 1, _id: 1 }` (`idx_tasks_assignees_dueDate`), `{ blockedBy: 1, isDeleted: 1 }` (`idx_tasks_blockedBy_active`), and `{ "alertDismissals.user": 1, isDeleted: 1, dueDate: 1 }` (`idx_tasks_alertDismissals_user`).
+    - `taskevents`: `{ task: 1, createdAt: 1, _id: 1 }` (`idx_taskEvents_task_createdAt_id`) and `{ eventType: 1, field: 1, newValue: 1, createdAt: 1 }` (`idx_taskEvents_completions_window`).
+  - **Single-document schema invariants:** Required fields, length bounds, uppercase regex & `immutable: true` on `Project.key` and `Task.taskKey`, closed enums, `User.passwordHash` `select: false` + `toJSON` stripping, automatic owner inclusion & deduplication in `Project.members`, `Blocked` <-> `blockedFromStatus` consistency on `Task`, self-dependency and duplicate-ID rejection on `assignees`/`blockedBy`/`alertDismissals`, and `TaskEvent` pre-save/pre-query hooks rejecting all `update*`, `replaceOne`, and `delete*` calls (`403 IMMUTABLE_EVENT`).
 - **Enforced by application service logic (`projectService` / `taskService` in Day 1 mock store and Day 2 Express controllers):**
   - **Cross-document referential rules:** MongoDB does not execute foreign-key cascade triggers across collections. Application code enforces that:
     1. `project.owner` is always included in `project.members` (and cannot be removed without transferring ownership first).

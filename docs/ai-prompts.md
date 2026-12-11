@@ -194,3 +194,46 @@ Established a permanent workflow update (all `git add`, `git commit`, and `git p
 ### What you corrected
 
 - **Stale dismissal cleanup on unassignment:** Identified during code inspection that if an assignee dismissed an overdue alert, was unassigned from the task (or removed from the project), and was later re-assigned to that same overdue task without a `dueDate` edit, an unpruned `alertDismissals` entry would suppress their alert on re-assignment. Added cleanup filtering on `task.alertDismissals` across `taskService.updateTask`, `taskService.unassignUser`, `taskService.bulkUpdateTasks` (`remove` and `replace` modes), and `projectService.removeProjectMember`, and verified re-assignment alert reappearance in `overdueAlerts.test.js`.
+
+
+---
+
+## 10. Phase 8 — Backend Foundation, MongoDB Atlas Integration & Database Models
+
+### Prompt
+
+Authorized Phase 8: inspect all existing documentation and frontend services/models; initialize `backend/` as a separate Node.js + Express + MongoDB + Mongoose ES Module package (`express`, `mongoose`, `dotenv`, `cors`, `helmet`, `bcryptjs`, `jsonwebtoken`, `nodemon`, `supertest`); configure `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CLIENT_URL`, and `NODE_ENV` with safe placeholders in `backend/.env.example` and Git exclusion for real `.env` files; implement fail-fast Mongoose connection handling with credential-redacted logging and graceful shutdown; implement `User`, `Project`, `Task`, and immutable `TaskEvent` models with validation and compound indexes; build the Express foundation with `GET /api/health`, restricted CORS, Helmet, and centralized error handling separated from `server.js`; build a safe, repeatable, non-destructive seed script with hashed passwords and relative demo dates; add automated backend tests (using an isolated test DB for DB-dependent tests and reporting pending status honestly if Atlas credentials are not yet configured locally) and run all frontend tests, lint, and build; update `docs/`; and audit workspace files via read-only Git commands only.
+
+### What you got
+
+- Initialized `backend/` (`"type": "module"`) with `express@5.3.0`, `mongoose@9.13.4`, `bcryptjs@3.0.3`, `jsonwebtoken@9.0.3`, `helmet@9.0.0`, `cors@2.8.6`, `dotenv@18.0.10`, `nodemon@3.1.14`, and `supertest@7.3.2`.
+- Built `src/config/env.js` (rejecting missing or placeholder `MONGODB_URI` / `JWT_SECRET`), `src/config/db.js` (`describeSafeMongoTarget` stripping usernames/passwords/query strings, `connectDatabase`, `disconnectDatabase`, `getDatabaseHealth`), and `src/server.js` (fail-fast startup + `SIGINT`/`SIGTERM` shutdown).
+- Implemented `User`, `Project`, `Task` (with `dueDateRevision`, `Blocked` <-> `blockedFromStatus` validation, duplicate/self-dependency guards, and 7 indexes), and `TaskEvent` (with query/document immutability hooks blocking all `update*`/`delete*` calls and 2 compound indexes).
+- Built `src/app.js` (`createApp`), `GET /api/health` (plus `?ready=true` readiness probe), `errorHandler.js` (normalizing `AppError`, malformed JSON, Mongoose `ValidationError`/`CastError`, and `11000` duplicate keys while scrubbing accidental URIs), `validateRequest.js`, and non-destructive `seedDatabase.js` (`insert-if-missing` across 6 hashed-password demo users, 4 projects, 15 tasks, and 15 events).
+- Verified `npm --prefix backend test` (`10/10` local unit/Supertest tests passing; `1` live DB integration suite explicitly skipped pending `TEST_MONGODB_URI`), `npm --prefix frontend test` (`32/32` passing), `npm --prefix frontend run lint` (`0 warnings, 0 errors`), and `npm --prefix frontend run build` (`exit code 0`).
+
+### What you corrected
+
+- **`dotenv@18` console banner suppression:** During the first `npm --prefix backend test` run, `dotenv@18.0.10` printed `◇ injected env (0) from .env` to stdout on module load. Updated `dotenv.config({ quiet: true })` in `backend/src/config/env.js` to keep server and test logs clean and deterministic.
+
+
+---
+
+## 11. Phase 8 Fix — MongoDB Atlas `MongoServerError (8000)` on `Db.dropDatabase()` & Hanging Test Teardown
+
+### Prompt
+
+Reported verified live MongoDB Atlas results (`taskflow` main database and `taskflow_test` isolated test database connected, demo seeding and repeatable seeding succeeded, and all 10 unit/Supertest tests passed), while the live MongoDB integration test threw `MongoServerError` (`code: 8000`) on `Db.dropDatabase()` at `backend/tests/modelsAndSecurity.test.js:295:7` and left the terminal hanging. Instructed the assistant to: identify the exact root cause; replace `dropDatabase()` with Atlas-compatible, index-preserving cleanup strictly verified against `taskflow_test` (never `taskflow`); guarantee Mongoose connection closure via `try/finally` even when hooks or assertions fail; add connection and test timeouts; preserve all uniqueness, relationship, immutability, and seed idempotency assertions without skipping or weakening tests; re-run the complete backend test suite confirming normal process exit; and document the root cause and fix.
+
+### What you got
+
+- Identified the dual root cause:
+  1. `mongoose.connection.db.dropDatabase()` requires elevated `dbAdmin` privileges and is rejected by MongoDB Atlas M0/shared cluster proxies with `MongoServerError` (`code: 8000`) for least-privilege `readWrite` database users (while also dropping required schema indexes).
+  2. When `dropDatabase()` threw inside `before()` (and again at line 300 in `after()` prior to reaching line 302 `await disconnectDatabase()`), Mongoose's pooled TLS sockets to Atlas were never closed, keeping the Node.js event loop alive indefinitely.
+- Replaced `dropDatabase()` with `cleanupIsolatedTestFixtures()` in `backend/tests/modelsAndSecurity.test.js` (deleting only canonical seed/test fixture IDs inside `taskflow_test` while preserving all collection indexes and verifying `mongoose.connection.name === "taskflow_test"` and `mongoose.connection.db.databaseName === "taskflow_test"` before any operation).
+- Hardened `disconnectDatabase()` in `backend/src/config/db.js` (`mongoose.connection.close(true)` + `mongoose.disconnect()` inside `try/finally`), wrapped both `before()` failure recovery and `after()` teardown in `try/finally`, added explicit `connectTimeoutMS` / `socketTimeoutMS` and `node --test --test-timeout=45000` suite/hook timeouts, and expanded the live integration test to verify `11000` uniqueness across `User.email`, `Project.key`, and `Task.taskKey`, preserved B-tree indexes, `.populate()` relationships, live `TaskEvent` immutability (`updateOne`/`deleteOne` rejection), and idempotent double seeding.
+- Re-ran `npm --prefix backend test` against live MongoDB Atlas (`taskflow_test`): all `11/11` tests across 3 suites passed (`0` failed, `0` skipped) and the process exited cleanly with exit code `0`.
+
+### What you corrected
+
+- Suppressed spurious `[db] MongoDB connection disconnected.` console warnings during intentional `disconnectDatabase()` teardown by tracking an `isIntentionalDisconnect` flag in `backend/src/config/db.js`, while preserving runtime disconnect warnings for unexpected connection drops.
