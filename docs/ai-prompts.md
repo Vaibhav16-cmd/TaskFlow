@@ -767,3 +767,9 @@ Codex enabled live mode, retained the mock test suite, and connected the remaini
 The user asked to “verify all mandatory requirements through real browser workflows, fix genuine defects, and establish deployment readiness.” The brief specified “Do not modify or delete original demo records,” “Avoid running browser tests and automated database fixture cleanup concurrently against the same database,” and “Do not deploy yet.”
 
 Codex ran Vite and Express on separate loopback ports backed by the guarded Atlas test database, exercised the disposable browser journeys in `docs/plan.md`, and removed the fixture records before the automated regression. The browser exposed conflicting login redirects. Codex fixed the authenticated redirect and replayed the protected task URL with its query and fragment. Phase 15 retains hosted configuration and submission work.
+
+## 18. Phase 15.1 — Production deployment preparation
+
+The user requested “Create frontend/vercel.json with the necessary SPA rewrite if it does not already exist,” “Do not repeat the full Atlas regression suite unless backend application behavior changes,” and “Do not create hosting accounts or deploy automatically.”
+
+Codex added the documented Vercel rewrite, corrected the production localhost fallback, and made Render's network bind explicit. The first new test exposed that the URL parser accepts a wildcard hostname. An explicit wildcard check resolved it, and the focused suite passed. The frontend build and local preview passed, while a separate read-only Atlas diagnostic returned TLS alert 80. The README records dashboard settings and a manual deployment sequence. Hosted verification and submission remain pending.

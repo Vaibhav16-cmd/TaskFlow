@@ -164,6 +164,48 @@ Requirements:
 - Free tiers often sleep when idle and can take a minute or more to wake. Note it in `SUBMISSION.md` if yours does, so a slow first load is not read as a broken deployment.
 - If you cannot get it hosted, submit anyway and record in `SUBMISSION.md` what you tried and where it broke.
 
+## TaskFlow production setup
+
+Use the existing Atlas cluster for the `taskflow` demo database. The settings below prepare a manual deployment from the repository's `main` branch.
+
+| Dashboard setting | Render backend | Vercel frontend |
+|---|---|---|
+| Service or preset | Node Web Service | Vite |
+| Root directory | `backend` | `frontend` |
+| Node.js | `NODE_VERSION=24.x` in Environment | `24.x` in Project Settings |
+| Dependency install | Included in the Render build command | `npm ci` |
+| Build command | `npm ci --omit=dev` | `npm run build` |
+| Start command | `npm start` | Static output |
+| Output directory | Managed by the web service | `dist` |
+| Health check path | `/api/health` | Static output |
+
+The Render process listens on `0.0.0.0` and uses the platform's `PORT`. The Vercel configuration rewrites nested routes to the SPA entry point from the `frontend` root. [Render web services](https://render.com/docs/web-services) · [Render Node version](https://render.com/docs/node-version) · [Vercel Vite setup](https://vercel.com/docs/frameworks/frontend/vite).
+
+| Where | Variable | Safe example or setup |
+|---|---|---|
+| Render | `NODE_ENV` | `production` |
+| Render | `NODE_VERSION` | `24.x` |
+| Render | `MONGODB_URI` | Paste the rotated Atlas URI for `taskflow` into the private environment setting |
+| Render | `JWT_SECRET` | Paste a newly generated random secret of at least 32 characters |
+| Render, optional | `JWT_EXPIRES_IN` | `7d` |
+| Render | `CLIENT_URL` | The exact production frontend origin, such as `https://your-taskflow.vercel.app` |
+| Vercel | `VITE_API_BASE_URL` | `https://your-taskflow-api.onrender.com/api` |
+| Vercel | `VITE_USE_MOCK_API` | `false` |
+
+`TEST_MONGODB_URI` belongs to the test environment. Keep all database settings and signing keys out of Vercel's public `VITE_*` configuration.
+
+1. Rotate the database credentials and JWT secret. Configure the Render service, find its outbound ranges under **Connect → Outbound**, and add those ranges to the Atlas IP access list for the cluster. Use a database user scoped to the intended demo database. [Render outbound IP addresses](https://render.com/docs/outbound-ip-addresses) · [Atlas IP access lists](https://www.mongodb.com/docs/atlas/security/ip-access-list/).
+2. Configure the backend with the intended frontend origin. If it has yet to be assigned, use the reserved `https://frontend.example.invalid` as an interim exact origin. Start the Render release, then check `/api/health?ready=true` for HTTP 200 and `database.isConnected: true`. The dashboard's `/api/health` probe reports liveness. [Render health checks](https://render.com/docs/health-checks).
+3. Configure Vercel with the actual Render HTTPS URL ending in `/api`. Once Vercel assigns the production URL, set Render's `CLIENT_URL` to that exact origin without a path, save, and redeploy Render. Use only the origins that need browser access.
+4. Seed the intended Atlas demo database once the rotated URI and network access are ready. From the repository root, run the following with `MONGODB_URI` privately set to the same rotated URI used in Render. Confirm its database path is `/taskflow` first.
+
+   ```powershell
+   npm --prefix backend run seed
+   ```
+
+   The seed inserts missing fixtures and skips existing records. A workstation running the seed also needs Atlas access.
+5. In the hosted frontend, verify both demo logins, refresh a nested project or task URL, and check that browser requests use the production API origin. Record the live URL in `SUBMISSION.md` after that smoke check passes.
+
 ## How to submit
 
 Send us:

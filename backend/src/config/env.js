@@ -6,7 +6,7 @@ dotenv.config({ quiet: true })
 const VALID_NODE_ENVS = ['development', 'test', 'production']
 
 function parseAllowedOrigins(rawClientUrl) {
-  const raw = String(rawClientUrl || 'http://localhost:5173').trim()
+  const raw = String(rawClientUrl).trim()
   return raw
     .split(',')
     .map((origin) => origin.trim().replace(/\/+$/, ''))
@@ -84,19 +84,37 @@ export function loadEnvConfig(sourceEnv = process.env, options = {}) {
   }
 
   const jwtExpiresIn = String(sourceEnv.JWT_EXPIRES_IN || '7d').trim() || '7d'
-  const allowedOrigins = parseAllowedOrigins(sourceEnv.CLIENT_URL)
+  const isProduction = nodeEnv === 'production'
+  const allowedOrigins = parseAllowedOrigins(
+    sourceEnv.CLIENT_URL || (isProduction ? '' : 'http://localhost:5173'),
+  )
 
-  if (nodeEnv === 'production' && allowedOrigins.length === 0) {
-    throw new AppError(
-      'CLIENT_URL is required in production for restricted CORS access.',
-      500,
-      'CONFIG_ERROR',
-    )
+  if (isProduction) {
+    if (allowedOrigins.length === 0) {
+      throw new AppError(
+        'CLIENT_URL is required in production for restricted CORS access.',
+        500,
+        'CONFIG_ERROR',
+      )
+    }
+
+    const invalidOrigin = allowedOrigins.some((origin) => {
+      if (origin.includes('*') || !URL.canParse(origin)) return true
+      const url = new URL(origin)
+      return !['http:', 'https:'].includes(url.protocol) || url.origin !== origin
+    })
+    if (invalidOrigin) {
+      throw new AppError(
+        'CLIENT_URL must contain exact HTTP or HTTPS origins in production.',
+        500,
+        'CONFIG_ERROR',
+      )
+    }
   }
 
   return Object.freeze({
     nodeEnv,
-    isProduction: nodeEnv === 'production',
+    isProduction,
     isTest: nodeEnv === 'test',
     port: parsedPort,
     mongodbUri,

@@ -29,7 +29,8 @@ The ~12-hour assessment budget is split across three focused days between Wednes
   - **Phase 12 (Completed and verified on Atlas).** Added scoped dashboard analytics, overdue alert listings, and persistent assignee-only dismissals, including due-date revision race checks.
   - **Phase 13 (Completed).** Enabled the frontend's live API and verified the client contracts, browser read workflows for both roles, and the isolated backend regression.
   - **Phase 14 (Completed).** Exercised the ten goals in the live browser, verified server-side denials, and fixed protected deep-link return after login.
-  - **Next phase.** Phase 15 covers deployment configuration, deployed demo verification, and submission.
+  - **Phase 15.1 (Prepared).** Added the Vercel rewrite, hardened production origin validation and made the Render listener explicit. Focused checks passed for the build and configuration. Hosted readiness is pending.
+  - **Next steps.** Rotate credentials, configure Render and Vercel, verify the deployed demo, and complete the submission.
 - **Day 3 — Verification, Deployment & Final Documentation (~2–3 hours, Pending):**
   - End-to-end validation of all 10 compulsory requirements, MongoDB Atlas + Render + Vercel deployment, and completion of `SUBMISSION.md` and remaining `docs/` sections.
 
@@ -103,3 +104,9 @@ All four commands exited 0.
 - Oxlint zero warnings and errors (0.327 s). Vite 2,938 modules transformed (1.63 s), with the established 500 kB chunk warning.
 
 The final tests had zero failures, cancellations or skips. Active development time was not separately metered. Hosted refresh, production configuration and the deployed demo smoke remain Phase 15 work.
+
+## Phase 15.1 verification
+
+The backend foundation suite passed 6/6 in 14.841 s with exit 0. It covers the host port, exact production origin validation, CORS response behavior, and readiness when disconnected. A Vite production build with a safe example API URL transformed 2,938 modules in 4.86 s with exit 0. The existing chunk-size warning remains. Local preview served the built shell for direct and repeated requests to project and task URLs and served the compiled JavaScript asset. The bundle scan found neither backend secret canaries nor configured local backend credentials.
+
+The direct read-only Atlas ping failed during server selection with TLS alert 80. The prior local readiness evidence is recorded in Phase 14. Verify Atlas access with the rotated credentials and Render's outbound ranges at deployment. The full Atlas regression and production seed were outside this preparation run.

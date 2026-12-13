@@ -24,7 +24,8 @@ async function startServer() {
   }
 
   const app = createApp({ clientOrigins: config.clientOrigins })
-  const server = app.listen(config.port, () => {
+  const host = config.isProduction ? '0.0.0.0' : undefined
+  const server = app.listen(config.port, host, () => {
     console.log(
       `[server] TaskFlow API listening on port ${config.port} (${config.nodeEnv})`,
     )

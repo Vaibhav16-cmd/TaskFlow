@@ -76,6 +76,32 @@ describe(
     )
   })
 
+  it('requires exact frontend origins for production and honors the platform port', async () => {
+    const production = { NODE_ENV: 'production', PORT: '10000' }
+    const options = { requireDatabase: false, requireJwt: false }
+    for (const CLIENT_URL of [undefined, '', ' , ']) {
+      assert.throws(
+        () => loadEnvConfig({ ...production, CLIENT_URL }, options),
+        /CLIENT_URL is required in production/,
+      )
+    }
+    for (const CLIENT_URL of ['*', 'https://*.vercel.app', 'https://taskflow.vercel.app/projects']) {
+      assert.throws(
+        () => loadEnvConfig({ ...production, CLIENT_URL }, options),
+        /exact HTTP or HTTPS origins/,
+      )
+    }
+
+    const origin = 'https://taskflow.vercel.app'
+    const config = loadEnvConfig({ ...production, CLIENT_URL: origin + '/' }, options)
+    assert.equal(config.port, 10000)
+    assert.deepEqual(config.clientOrigins, [origin])
+    const app = createApp({ clientOrigins: config.clientOrigins })
+    const allowed = await request(app).get('/api/health').set('Origin', origin).expect(200)
+    assert.equal(allowed.headers['access-control-allow-origin'], origin)
+    await request(app).get('/api/health').set('Origin', 'http://localhost:5173').expect(403)
+  })
+
   it('2. redacts MongoDB credentials and query strings in safe connection target descriptions', () => {
     const target = describeSafeMongoTarget(
       'mongodb+srv://adminUser:MyTopSecretPassword99!@cluster0.xyz12.mongodb.net/taskflow_prod?retryWrites=true&w=majority',
