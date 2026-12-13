@@ -117,3 +117,11 @@ below, not necessarily the last one; add a **Later reversed:** line to whichever
 - Bulk actions apply one task transaction at a time. A single transaction for the entire batch would discard valid changes when one item is invalid. A write outside a transaction could persist task state without an audit event, so bulk updates require transaction support.
 - Decision 11's order-independent completion rule for blockers in the same batch applies alongside current blocker validation inside each task transaction. Reading only the starting state could let a dependent reach Done after a blocker was reopened or a dependency was added while the batch ran.
 - The earlier reversal in Decision 2 is retained. The Phase 11 due-date operation uses the established revision increment and explicit dismissal reset on actual date changes.
+
+## Decision 17 — Compute scoped dashboard counts in MongoDB
+
+Keep the eight-week date window and visible task selection inside the MongoDB queries. Fetching raw tasks and events would increase data transfer and Node memory use. Count immutable completion events for repeated completions, and preserve the Phase 12 instruction to exclude events for deleted tasks from dashboard analytics. UTC boundaries and the frontend response shape remain the same.
+
+## Decision 18 — Write personal dismissals with a date-revision condition
+
+Use the existing embedded dismissal array and a conditional single-task write. A read followed by an unconditional save could add a duplicate or dismiss a newly updated due date. A separate dismissal collection would require extra coordination with assignment and task mutations. Matching the date and revision protects against stale requests and keeps Decision 2's explicit clearing rule. A retry of a successful dismissal returns its original timestamp.

@@ -297,3 +297,461 @@ Antigravity had implemented the task list, per-task bulk reports, and CSV export
 - The inherited transaction helper could fall back to standalone writes. Bulk now requires transaction support so an audit write failure can roll back the task mutation. The existing helper default remains available to earlier endpoints.
 - CSV escaping now covers leading line feeds and formula markers after Unicode whitespace as well as common full-width formula markers.
 - The initial Codex test command reported a DNS refusal in the restricted environment. With network access, DNS resolved and the backend reported Atlas TLS alert 80. This stopped integration setup on the early runs. The user confirmed the Atlas Network Access entry was Active, and the final run passed all 29 backend tests. The focused CSV check and frontend regression, lint and build also passed. The full counts and timings are in `docs/plan.md`.
+
+## 15. Phase 12 — Dashboard analytics and overdue alert APIs
+
+### Prompt
+
+<details>
+<summary>Original Phase 12 request</summary>
+
+```text
+# TaskFlow — Phase 12: Dashboard Analytics and Overdue Alert Backend APIs
+
+## 1. Project context
+
+Continue development of the existing TaskFlow project.
+
+Project directory:
+[machine-local workspace path omitted]
+
+GitHub repository:
+`https://github.com/Vaibhav16-cmd/TaskFlow.git`
+
+Current branch: `main`
+
+Latest verified commit:
+`378b47d feat(backend): implement server-side task discovery, bulk operations and filtered CSV export`
+
+Phase 11 has been independently verified, manually committed and pushed by the user. The working tree is clean and local main is synchronized with origin/main.
+
+Previous verified results:
+- Backend: 29/29 tests passed across 8 suites.
+- Frontend: 32/32 tests passed across 5 suites.
+- Frontend lint: zero warnings and errors.
+- Production build: successful.
+- MongoDB Atlas integration: verified against taskflow_test.
+
+Antigravity was previously used for development. Codex Desktop is now the primary coding agent. Continue the existing implementation without rebuilding or replacing completed modules.
+
+## 2. Mandatory working rules
+
+- Implement Phase 12 only.
+- Do not start Phase 13 frontend-backend integration.
+- Do not implement optional stretch features.
+- Preserve all previously implemented features and security rules.
+- Do not perform Git write operations, including git add, commit, push, reset, stash, checkout, rebase or merge.
+- Git operations must remain read-only.
+- The user will manually commit and push using external PowerShell.
+- Do not expose, print or commit database credentials, JWT secrets or real environment values.
+- Do not disable TLS verification or bypass database security.
+- Do not modify the production/demo database during automated testing.
+- All integration tests must use the isolated taskflow_test database.
+- Preserve the existing guarded fixture cleanup, sequential test execution and guaranteed database disconnection.
+- Do not use dropDatabase.
+- Do not invent development timings, prompts, decisions, test outcomes or implementation claims.
+
+## 3. Inspect existing implementation
+
+Before making changes, inspect:
+
+- README.md
+- SUBMISSION.md
+- docs/architecture.md
+- docs/schema.md
+- docs/plan.md
+- docs/decisions.md
+- docs/ai-prompts.md
+- Backend models, authentication middleware, task services, controllers and routes.
+- Frontend dashboardService.js
+- Frontend dashboardAnalytics.js
+- Frontend alertService.js
+- Frontend dateUtils.js
+- Dashboard page and components.
+- OverdueAlertsPage.jsx
+- MainLayout.jsx and navigation badge implementation.
+- Existing frontend dashboard and overdue-alert regression tests.
+- Demo seed data.
+- Existing dueDateRevision and alertDismissals implementation.
+
+Determine the exact frontend response contracts, date semantics and business rules before implementing the backend.
+
+Reuse existing helpers and conventions rather than duplicating logic unnecessarily.
+
+## 4. Dashboard Analytics API
+
+Implement:
+
+`GET /api/dashboard`
+
+Require valid JWT authentication.
+
+### Authorization
+
+- Managers see analytics across all active projects.
+- Members see analytics only for active projects they belong to.
+- Members with no accessible projects receive a valid empty dashboard.
+- Exclude archived projects and soft-deleted tasks.
+- Resolve the authenticated identity and role from server-side middleware.
+- Reject unsupported or identity-spoofing query parameters.
+- Never expose password hashes, credentials or restricted project information.
+
+### KPI calculations
+
+Implement the following:
+
+1. Open tasks: all visible tasks whose status is not Done.
+2. Overdue tasks: visible unfinished tasks with a non-null due date strictly before the current time.
+3. Due this week: follow the existing frontend analytics definition, including its treatment of completed tasks.
+4. Completed this week: preserve the existing immutable completion-event-based definition.
+
+Inspect the existing dashboard utilities and ensure exact compatibility with the frontend.
+
+### Status breakdown
+
+Return counts for:
+
+- Backlog
+- In Progress
+- In Review
+- Blocked
+- Done
+
+Include zero-count statuses where required by the existing frontend contract.
+
+### Assignee workload breakdown
+
+- Count visible tasks according to the existing frontend workload semantics.
+- Support tasks with multiple assignees.
+- Handle unassigned tasks according to the current frontend contract.
+- Prevent unauthorized user or project information from appearing.
+- Preserve the existing sorting and response structure.
+
+### Eight-week completion chart
+
+Return exactly eight chronological calendar-week buckets, including the current week.
+
+Preserve the established UTC calendar-week semantics:
+
+- Monday at 00:00:00.000 UTC.
+- Use an exclusive next-Monday boundary for reliable comparisons.
+- Include zero-completion weeks.
+- Count immutable completion events consistently with the existing frontend dashboard.
+- Handle reopened and subsequently completed tasks according to the established event-counting rule.
+- Exclude completion events associated with inaccessible, archived or soft-deleted tasks.
+
+Use a consistent reference time for all calculations within one request.
+
+Prefer efficient MongoDB aggregation or bounded database queries. Avoid unnecessary N+1 queries.
+
+### Response compatibility
+
+The existing frontend expects a structured dashboard payload containing:
+
+- meta
+- kpis
+- statusBreakdown
+- assigneeWorkload
+- weeklyCompletions
+
+Inspect the exact property names, nested structures, response wrapper and data types before implementation.
+
+Do not arbitrarily change the frontend contract.
+
+## 5. Overdue Alerts API
+
+Implement:
+
+`GET /api/alerts`
+
+Require valid JWT authentication.
+
+### Alert eligibility
+
+An alert exists only when:
+
+- The task belongs to an accessible active project.
+- The task is not soft-deleted.
+- The task status is not Done.
+- The task has a valid due date.
+- The due date is strictly before the current time.
+- The authenticated user has not dismissed the alert for its current dueDateRevision.
+
+### Visibility
+
+Preserve the previously established Phase 7 policy:
+
+- Managers see overdue alerts across all active projects.
+- Members see overdue alerts across active projects they belong to.
+- Only a current task assignee may dismiss that task's alert.
+- A manager who is not assigned to a task cannot dismiss its alert.
+- Dismissals are personal and must not affect other users.
+
+Return the alert data and count required by the existing OverdueAlertsPage and navigation badge.
+
+Include the appropriate task, project, assignee, due-date and overdue-duration information required by the existing UI.
+
+Ensure deterministic sorting consistent with the frontend.
+
+Do not expose inaccessible project or user data.
+
+## 6. Alert Dismissal API
+
+Implement:
+
+`POST /api/alerts/:taskId/dismiss`
+
+Require valid JWT authentication.
+
+Validate:
+
+- Valid task ID.
+- Task exists and is not soft-deleted.
+- Project is accessible and active.
+- Task is currently overdue and unfinished.
+- Authenticated user is currently assigned to the task.
+
+Use the authenticated user's ID, never a client-supplied actor or user ID.
+
+Persist dismissal using the existing alertDismissals and dueDateRevision schema.
+
+Requirements:
+
+- Dismissal survives page reloads, logout/login and server restart.
+- One user's dismissal does not dismiss another user's alert.
+- Repeated dismissal must be idempotent and must not create duplicate records.
+- Dismissal must not alter task status, due date or assignment.
+- Preserve the existing design that personal alert dismissal does not create a task timeline event.
+- Avoid unintended changes to task last-updated timestamps if inconsistent with the existing domain design.
+- Use atomic conditional updates or appropriate transaction safeguards to prevent stale or duplicate dismissals.
+- A concurrent due-date change must not accidentally dismiss the alert for the new revision.
+
+Follow existing API error-response conventions.
+
+## 7. Alert reappearance and lifecycle integration
+
+Verify the existing behavior across all previously implemented task mutation endpoints.
+
+An actual due-date change must:
+
+- Increment dueDateRevision.
+- Clear obsolete alert dismissals.
+- Make the alert visible again if the new due date is overdue and the task remains unfinished.
+
+A no-op due-date update must:
+
+- Preserve dueDateRevision.
+- Preserve existing dismissal state.
+
+Also verify:
+
+- Clearing a due date removes the alert.
+- Changing the due date to the future removes the alert.
+- Completing a task removes the alert.
+- Reopening an overdue task follows the existing dismissal policy.
+- Removing an assignee removes that user's dismissal record.
+- Removing a project member preserves the existing cascade-unassignment behavior.
+- Archiving a project removes its alerts from default views.
+- Restoring a project restores eligible alerts according to existing dismissal state.
+- Soft-deleted tasks never appear in alerts.
+- Single-task and bulk due-date updates follow the same revision rules.
+
+Reuse existing mutation services. Only modify previously completed modules when necessary to correct a demonstrated Phase 12 integration issue.
+
+## 8. Backend architecture
+
+Follow existing backend conventions.
+
+Suggested files, subject to the existing structure:
+
+- backend/src/services/dashboardService.js
+- backend/src/controllers/dashboardController.js
+- backend/src/routes/dashboardRoutes.js
+- backend/src/services/alertService.js
+- backend/src/controllers/alertController.js
+- backend/src/routes/alertRoutes.js
+- Shared date or authorization helpers where genuinely useful.
+- Backend integration and unit test files.
+
+Register routes correctly in the existing API router.
+
+Avoid introducing unnecessary dependencies, architectural rewrites or duplicate business logic.
+
+Keep frontend mock mode unchanged during Phase 12.
+
+## 9. Required automated test scenarios
+
+Add comprehensive tests covering at least the following scenarios.
+
+### Dashboard tests
+
+1. Unauthenticated dashboard request returns 401.
+2. Invalid JWT is rejected.
+3. Manager analytics include all active visible projects.
+4. Member analytics include only joined active projects.
+5. Member with no projects receives zero KPIs.
+6. Archived projects are excluded.
+7. Soft-deleted tasks are excluded.
+8. Open task KPI is accurate.
+9. Overdue task KPI is accurate.
+10. Done tasks are excluded from overdue calculations.
+11. Tasks without due dates are excluded from overdue calculations.
+12. Due-this-week KPI matches the existing frontend definition.
+13. Completed-this-week KPI is accurate.
+14. Status breakdown contains correct counts.
+15. Zero-count statuses are handled correctly.
+16. Multiple-assignee workload counts are correct.
+17. Unassigned task handling is correct.
+18. Exactly eight chronological completion buckets are returned.
+19. Empty weeks contain zero completions.
+20. UTC week boundaries are correct.
+21. Reopened and recompleted tasks follow existing event-counting semantics.
+22. Unauthorized project data and credentials are not exposed.
+23. Client-supplied identity overrides are rejected.
+
+### Overdue alert tests
+
+24. Unauthenticated alert request returns 401.
+25. Manager alert visibility is correct.
+26. Member alert visibility is correct.
+27. Member without projects receives an empty alert list.
+28. Completed tasks are excluded.
+29. Future due dates and missing due dates are excluded.
+30. Archived and soft-deleted tasks are excluded.
+31. Alert count matches the eligible alert list.
+32. Assigned user can dismiss an alert.
+33. Unassigned member cannot dismiss an alert.
+34. Unassigned manager cannot dismiss an alert.
+35. Unauthorized project dismissal is rejected.
+36. Dismissal is personal to the authenticated user.
+37. Repeated dismissal does not create duplicate records.
+38. Dismissal persists across subsequent requests and reauthentication.
+39. Dismissal does not create timeline events.
+40. Actual overdue due-date changes make dismissed alerts reappear.
+41. No-op due-date updates preserve dismissal state.
+42. Clearing a due date removes the alert.
+43. Moving a due date into the future removes the alert.
+44. Completing a task removes the alert.
+45. Reopening behavior matches the existing policy.
+46. Removing an assignee clears the relevant dismissal record.
+47. Bulk due-date updates trigger correct alert reappearance.
+48. Project archive and restore behavior is correct.
+49. Invalid task IDs and malformed dismissal requests are rejected.
+50. Concurrent dismissal or due-date revision changes cannot produce duplicate or stale dismissals.
+
+Use deterministic reference dates or injected clocks where appropriate. Avoid flaky tests that depend on the real calendar date.
+
+Group scenarios into sensible test cases. Report the actual number of tests and suites executed rather than claiming 50 individual tests if scenarios are grouped.
+
+## 10. Full regression verification
+
+Run sequentially:
+
+`npm --prefix backend test`
+
+`npm --prefix frontend test`
+
+`npm --prefix frontend run lint`
+
+`npm --prefix frontend run build`
+
+All previous 29 backend tests and 32 frontend tests must continue passing.
+
+Run the new Phase 12 tests against the isolated Atlas taskflow_test database.
+
+If Atlas reports TLS alert 80, DNS refusal or another connection issue:
+
+- Inspect the actual error.
+- Check whether Codex requires network permission.
+- Ask the user to refresh the Atlas IP access entry if necessary.
+- Do not assume every TLS failure is caused by an IP change.
+- Do not disable SSL or TLS verification.
+
+If the Vite build encounters a OneDrive or sandbox write restriction, request narrowly scoped permission for the build command.
+
+Do not move the repository or change system-wide security settings.
+
+Report actual exit codes, counts, failures, cancellations, skips and build warnings.
+
+## 11. Documentation updates
+
+Update all five documentation files:
+
+### docs/architecture.md
+- Dashboard and alert API contracts.
+- Authorization and data flow.
+- Date calculations.
+- Dismissal persistence and revision handling.
+
+### docs/schema.md
+- Existing alertDismissals and dueDateRevision semantics.
+- Dashboard query patterns and relevant indexes.
+- Any actual schema changes.
+- Performance trade-offs at larger scale.
+
+### docs/plan.md
+- Phase 12 completion status.
+- Actual test outcomes.
+- Actual implementation time if measured.
+- Remaining phases and limitations.
+
+### docs/decisions.md
+- Actual Phase 12 technical decisions.
+- Alternatives considered and reasons for rejection.
+- Preserve the existing documented design reversal.
+
+### docs/ai-prompts.md
+- Record this actual Phase 12 prompt.
+- Record what Codex implemented.
+- Record any actual mistakes, corrections or rejected approaches.
+- Do not invent mistakes or prompts.
+
+Do not finalize SUBMISSION.md yet. That remains part of Phase 15.
+
+## 12. Read-only Git and security audit
+
+At the end, run appropriate read-only checks:
+
+- git status
+- git diff --stat
+- git diff --check
+- git log --oneline -5
+- Verify backend/.env and frontend/.env remain ignored and untracked.
+- Review changed files for accidentally embedded credentials.
+- Verify no unrelated changes were introduced.
+
+Do not stage, commit or push.
+
+## 13. Final Phase 12 report
+
+Provide the following seven sections:
+
+1. Features implemented and verified.
+2. Files created and modified.
+3. Automated test scenarios, actual test counts and outcomes.
+4. Frontend lint and production build results.
+5. Exact manual API verification steps for manager and member roles, using safe demo credentials and dynamically retrieved task IDs.
+6. Known limitations, decisions, blockers, actual development time if measured, and remaining work.
+7. Exact recommended Git staging, commit and push commands for the user to execute manually.
+
+Recommended commit message:
+
+`feat(backend): implement dashboard analytics and persistent overdue alert APIs`
+
+Stop after completing Phase 12 and producing the final report.
+
+Do not begin Phase 13 until explicitly authorized by the user.
+
+Begin Phase 12 now.
+```
+
+</details>
+
+### What Codex implemented
+
+- Added authenticated role-scoped dashboard and alert routes, including the frontend's existing overdue alias. Aggregated dashboard counts and eight UTC weeks of immutable completion events in MongoDB. Implemented idempotent assignee-only dismissal with a date and revision condition.
+- Added grouped integration tests that exercise real Atlas requests, task lifecycle and membership endpoints, and a controlled race between a due-date update and dismissal. Ran the full backend and frontend regressions. See `docs/plan.md` for counts and run times.
+
+### What Codex corrected
+
+The initial no-op fixture used midnight UTC while the date-only input normalizes to 18:00 UTC. The first focused run revealed that the test represented an actual date change. Codex corrected the stored fixture timestamp and reran the date-only PATCH and bulk no-op checks against Atlas.

@@ -1,6 +1,17 @@
 import mongoose from 'mongoose'
 import AppError from '../utils/AppError.js'
 
+export function rejectQueryParams(req, _res, next) {
+  if (Object.keys(req.query).length > 0) {
+    return next(new AppError(
+      'This endpoint does not accept query parameters.',
+      400,
+      'UNSUPPORTED_QUERY_PARAM',
+    ))
+  }
+  return next()
+}
+
 /**
  * Middleware factory verifying that specified `req.params` keys are valid 24-hex MongoDB ObjectIds.
  */
