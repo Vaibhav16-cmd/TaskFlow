@@ -761,3 +761,9 @@ The initial no-op fixture used midnight UTC while the date-only input normalizes
 The user asked Codex to “Implement Phase 13 only,” “Resolve mismatches in one consistent adapter layer wherever practical,” and “Set `VITE_USE_MOCK_API=false` in the ignored local frontend environment file.” The brief also required “focused automated tests for the real API integration layer,” tests against `taskflow_test`, use of the running local servers, a read-only Git audit, and verification of all ten workflow contracts. It reserved deployment and Phase 14 for later authorization.
 
 Codex enabled live mode, retained the mock test suite, and connected the remaining session, task-query, CSV and badge behavior to the existing endpoints. The initial lint pass flagged two badge-effect warnings. Codex moved navigation refresh cancellation into an abort signal and reran lint, tests, and the build. The browser verified the live read journeys described in `docs/plan.md`. Mutation contracts were verified through mocked frontend transport and live isolated backend tests.
+
+## 17. Phase 14 — Final end-to-end verification and bug fixes
+
+The user asked to “verify all mandatory requirements through real browser workflows, fix genuine defects, and establish deployment readiness.” The brief specified “Do not modify or delete original demo records,” “Avoid running browser tests and automated database fixture cleanup concurrently against the same database,” and “Do not deploy yet.”
+
+Codex ran Vite and Express on separate loopback ports backed by the guarded Atlas test database, exercised the disposable browser journeys in `docs/plan.md`, and removed the fixture records before the automated regression. The browser exposed conflicting login redirects. Codex fixed the authenticated redirect and replayed the protected task URL with its query and fragment. Phase 15 retains hosted configuration and submission work.

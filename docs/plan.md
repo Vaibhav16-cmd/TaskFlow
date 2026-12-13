@@ -28,7 +28,8 @@ The ~12-hour assessment budget is split across three focused days between Wednes
   - **Phase 11.** Recovered task discovery, bulk update and CSV routes and their 48-scenario baseline. Reviewed query and transaction semantics, added regression assertions, and documented the API. Live test status is recorded below.
   - **Phase 12 (Completed and verified on Atlas).** Added scoped dashboard analytics, overdue alert listings, and persistent assignee-only dismissals, including due-date revision race checks.
   - **Phase 13 (Completed).** Enabled the frontend's live API and verified the client contracts, browser read workflows for both roles, and the isolated backend regression.
-  - **Next phases.** Phase 14 verifies all ten goals end to end, including browser writes on disposable records. Phase 15 covers deployment, deployed demo verification, and submission.
+  - **Phase 14 (Completed).** Exercised the ten goals in the live browser, verified server-side denials, and fixed protected deep-link return after login.
+  - **Next phase.** Phase 15 covers deployment configuration, deployed demo verification, and submission.
 - **Day 3 — Verification, Deployment & Final Documentation (~2–3 hours, Pending):**
   - End-to-end validation of all 10 compulsory requirements, MongoDB Atlas + Render + Vercel deployment, and completion of `SUBMISSION.md` and remaining `docs/` sections.
 
@@ -84,3 +85,21 @@ The corrected focused suite passed 10 of 10 tests with exit 0 (runner 23.995 s).
 The sequential regression ran 39 backend tests in 9 suites against Atlas `taskflow_test` (120.096 s runner time), 32 mock frontend tests, and 12 live client contract tests. The first lint run found two alert-badge effect warnings. Passing an abort signal through the report request corrected the effect, and the final frontend rerun passed 32/32 mock tests (9.313 s) and 12/12 live client tests (0.349 s). The final backend and frontend tests had zero failures, cancellations, or skips. Explicit Oxlint output showed zero warnings and errors (0.404 s). Vite transformed 2,938 modules in 1.20 s with the established 500 kB chunk warning. All final commands exited 0.
 
 The existing Vite server loaded the ignored live-mode settings. The local backend returned ready status and exposed CSV metadata for the Vite origin. Browser smoke verified both seeded logins, the wrong-password message, session restoration, sign-out, scoped dashboards, task pagination and search, a server CSV download, Member My Tasks, a task timeline, and persisted alert tabs and badge counts. Browser writes against disposable records remain for Phase 14. The regression exercised mutation endpoints using guarded test fixtures.
+
+## Phase 14 verification log
+
+An isolated loopback Vite and Express pair used Atlas taskflow_test with two disposable role accounts. The browser created and edited one project and six tasks, including multi-assignee and blocking-task cases. It verified both exact unblock destinations, blocker enforcement, completion and reopen, filtered pagination and a six-row CSV export, bulk partial success, assignee replacement, and due-date changes and clearing. The dashboard showed 5 open, 1 overdue, 2 due this week, and 2 completion events after the tested mutations.
+
+A comment survived a browser refresh. Dismissal survived refresh and an edit that left the date unchanged. Moving the due date to another overdue day restored the alert. Archive and restore retained six tasks. Membership removal unassigned two tasks and wrote audit events, and the Member lost both project and task access. The Manager soft-deleted one disposable task. Direct API checks returned 403 for a nonassigned Manager dismissal and Member delete and archive attempts.
+
+The initial protected-link attempt signed in successfully but ended on the dashboard. Removing the competing navigation restored the exact task URL with its query and fragment. Reloading that URL restored the authenticated task and its comment. The fixture then removed two users, one project, six tasks, and 37 events and verified that none remained. The backend suite ran after fixture teardown.
+
+### Final regression
+
+All four commands exited 0.
+
+- Backend 39/39 across 9 suites on Atlas taskflow_test (123.871 s runner time).
+- Frontend mock 32/32 across 5 suites (8.200 s) and API contracts 12/12 (0.347 s).
+- Oxlint zero warnings and errors (0.327 s). Vite 2,938 modules transformed (1.63 s), with the established 500 kB chunk warning.
+
+The final tests had zero failures, cancellations or skips. Active development time was not separately metered. Hosted refresh, production configuration and the deployed demo smoke remain Phase 15 work.

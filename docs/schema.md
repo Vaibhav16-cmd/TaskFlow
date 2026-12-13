@@ -155,3 +155,7 @@ At larger scale, task aggregation still scans the active task population, the co
 ## Phase 13 frontend mapping
 
 Express DTOs provide string IDs for project, assignee and dependency references, plus separate populated summaries for display. The React services unwrap project, user, task and activity responses, and render the dashboard and alert bodies as returned. Creation gets the project ID from the route. Task create and edit payloads use the editable field allowlist. On edit, an untouched calendar input omits `dueDate` so an existing ISO timestamp and alert revision are preserved. A changed date-only value follows the server's existing 18:00 UTC convention, and clearing sends `null`. Phase 13 uses the existing MongoDB schema and indexes.
+
+## Phase 14 fixture verification
+
+Browser writes exercised the existing project, task, event and alert-dismissal fields in Atlas `taskflow_test`. The isolated stack used two disposable users. Cleanup selected the disposable project by its unique key and fixture owner, selected only that project's task IDs, and removed their events, tasks and project before removing the two fixture users. The run verified zero remaining fixture records. The ordinary demo database stayed outside the browser write path.

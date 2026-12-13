@@ -9,7 +9,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import { useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import Button from '../components/common/Button.jsx'
 import Input from '../components/common/Input.jsx'
 import LoadingSpinner from '../components/common/LoadingSpinner.jsx'
@@ -21,7 +21,6 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function LoginPage() {
   const { isAuthenticated, isInitializing, isMockMode, sessionError, login } = useAuth()
-  const navigate = useNavigate()
   const location = useLocation()
 
   const [email, setEmail] = useState('')
@@ -36,10 +35,9 @@ export default function LoginPage() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={location.state?.from ?? '/dashboard'} replace />
   }
 
-  const redirectTarget = location.state?.from?.pathname || '/dashboard'
   const demoShortcuts = authService.getDemoShortcuts()
 
   const validateFields = (emailVal, passwordVal) => {
@@ -69,7 +67,6 @@ export default function LoginPage() {
     setIsSubmitting(true)
     try {
       await login({ email: emailVal, password: passwordVal })
-      navigate(redirectTarget, { replace: true })
     } catch (error) {
       setFormError(
         error?.response?.data?.message ||

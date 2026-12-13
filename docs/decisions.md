@@ -129,3 +129,7 @@ Use the existing embedded dismissal array and a conditional single-task write. A
 ## Decision 19 — Use the live API by default
 
 Keep the existing service boundary and make mock mode explicit. A silent fallback would present seeded browser data during an outage and could mislead users about whether a mutation persisted. The shared Axios client handles token invalidation and error normalization. In live mode the frontend uses the server's task pages, CSV Blob, dashboard totals, and overdue counts to preserve server-side authorization and filtering.
+
+## Decision 20 — Use the guard's saved location after login
+
+The browser reproduced a protected deep link ending on the dashboard because the submit handler and authenticated render issued separate redirects. Use one declarative navigation after auth state resolves, with the guard's saved location as its target. This preserves the query and fragment and leaves role checks in the protected route and Express.
