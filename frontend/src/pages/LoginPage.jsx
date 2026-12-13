@@ -20,7 +20,7 @@ import { authService } from '../services/authService.js'
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function LoginPage() {
-  const { isAuthenticated, isInitializing, isMockMode, login } = useAuth()
+  const { isAuthenticated, isInitializing, isMockMode, sessionError, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -203,7 +203,7 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {formError && (
+          {(formError || sessionError) && (
             <div
               role="alert"
               className="mt-6 flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3.5 text-sm text-danger"
@@ -212,7 +212,7 @@ export default function LoginPage() {
                 className="h-4 w-4 shrink-0 mt-0.5"
                 aria-hidden="true"
               />
-              <span>{formError}</span>
+              <span>{formError || sessionError}</span>
             </div>
           )}
 

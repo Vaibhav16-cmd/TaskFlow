@@ -198,7 +198,7 @@ export default function TaskFormModal({
             title: title.trim(),
             description: description.trim(),
             priority,
-            dueDate: dueDate || null,
+            ...(dueDate !== isoToDateInput(initialTask.dueDate) && { dueDate: dueDate || null }),
             assignees: selectedAssignees,
             blockedBy: selectedBlockers,
           },

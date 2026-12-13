@@ -755,3 +755,9 @@ Begin Phase 12 now.
 ### What Codex corrected
 
 The initial no-op fixture used midnight UTC while the date-only input normalizes to 18:00 UTC. The first focused run revealed that the test represented an actual date change. Codex corrected the stored fixture timestamp and reran the date-only PATCH and bulk no-op checks against Atlas.
+
+## 16. Phase 13 — Complete real frontend-backend integration
+
+The user asked Codex to “Implement Phase 13 only,” “Resolve mismatches in one consistent adapter layer wherever practical,” and “Set `VITE_USE_MOCK_API=false` in the ignored local frontend environment file.” The brief also required “focused automated tests for the real API integration layer,” tests against `taskflow_test`, use of the running local servers, a read-only Git audit, and verification of all ten workflow contracts. It reserved deployment and Phase 14 for later authorization.
+
+Codex enabled live mode, retained the mock test suite, and connected the remaining session, task-query, CSV and badge behavior to the existing endpoints. The initial lint pass flagged two badge-effect warnings. Codex moved navigation refresh cancellation into an abort signal and reran lint, tests, and the build. The browser verified the live read journeys described in `docs/plan.md`. Mutation contracts were verified through mocked frontend transport and live isolated backend tests.

@@ -101,9 +101,10 @@ export default function AllTasksPage() {
   useEffect(() => {
     if (!user) return undefined
     let isMounted = true
+    const controller = new AbortController()
 
     Promise.all([
-      taskService.queryTasks(query, user),
+      taskService.queryTasks(query, user, { signal: controller.signal }),
       projectService.getActiveProjects(user),
     ])
       .then(([queryResult, projectList]) => {
@@ -118,11 +119,15 @@ export default function AllTasksPage() {
           hasNextPage: false,
         }
 
+        if (query.page > currentPagination.totalPages) {
+          setQuery((prev) => prev === query ? { ...prev, page: currentPagination.totalPages } : prev)
+          return
+        }
         setTasks(currentTasks)
         setPagination(currentPagination)
         setProjects(projectList)
 
-        // Keep query.page aligned if server clamped out-of-range page and prune any non-visible selections
+        // Prune selections that are no longer on the visible page.
         const visibleIds = new Set(currentTasks.map((t) => t._id))
         setSelectedTaskIds((prev) => prev.filter((id) => visibleIds.has(id)))
 
@@ -141,6 +146,7 @@ export default function AllTasksPage() {
 
     return () => {
       isMounted = false
+      controller.abort()
     }
   }, [user, query, reloadTick])
 

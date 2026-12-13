@@ -86,7 +86,7 @@ function compareOverdueAlerts(a, b) {
 export const alertService = {
   async getOverdueAlerts(currentUser, options = {}) {
     if (!APP_CONFIG.useMockApi) {
-      const response = await apiClient.get('/alerts/overdue')
+      const response = await apiClient.get('/alerts/overdue', { signal: options.signal })
       return response.data
     }
 

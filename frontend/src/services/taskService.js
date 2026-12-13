@@ -254,6 +254,18 @@ function getScopedEnrichedActiveTasks(state, actor) {
  * Note: Mock service assertions enforce RBAC, lifecycle, dependency, and immutability rules
  * for Day 1 evaluation, but client-side code is not a production security boundary.
  */
+const TASK_FILTER_FIELDS = [
+  'search', 'project', 'status', 'assignee', 'priority', 'overdue', 'overdueOnly',
+  'sortBy', 'sortOrder',
+]
+const EDITABLE_TASK_FIELDS = ['title', 'description', 'priority', 'dueDate', 'assignees', 'blockedBy']
+
+function pickFields(source, fields) {
+  return Object.fromEntries(fields
+    .filter((field) => Object.hasOwn(source, field))
+    .map((field) => [field, source[field]]))
+}
+
 export const taskService = {
   getLegalTransitions(task, blockerTasks = null) {
     const resolvedBlockers =
@@ -267,8 +279,12 @@ export const taskService = {
 
   async getVisibleActiveTasks(currentUser) {
     if (!APP_CONFIG.useMockApi) {
-      const response = await apiClient.get('/tasks')
-      return response.data.tasks
+      const tasks = []
+      for (let page = 1; ; page += 1) {
+        const result = await this.queryTasks({ page, limit: 100 }, currentUser)
+        tasks.push(...result.tasks)
+        if (!result.pagination.hasNextPage) return tasks
+      }
     }
 
     await delay()
@@ -289,9 +305,10 @@ export const taskService = {
    * then case-insensitive text search and multi-criteria filters,
    * deterministic sorting (`dueDate`, `priority`, `updatedAt`), and pagination.
    */
-  async queryTasks(queryParams = {}, currentUser) {
+  async queryTasks(queryParams = {}, currentUser, { signal } = {}) {
     if (!APP_CONFIG.useMockApi) {
-      const response = await apiClient.get('/tasks', { params: queryParams })
+      const params = pickFields(queryParams, [...TASK_FILTER_FIELDS, 'page', 'limit'])
+      const response = await apiClient.get('/tasks', { params, signal })
       return response.data
     }
 
@@ -317,14 +334,18 @@ export const taskService = {
    */
   async exportTasksCsv(queryParams = {}, currentUser) {
     if (!APP_CONFIG.useMockApi) {
-      const response = await apiClient.get('/tasks/export', {
-        params: queryParams,
-        responseType: 'text',
+      const response = await apiClient.get('/tasks/export/csv', {
+        params: pickFields(queryParams, TASK_FILTER_FIELDS),
+        responseType: 'blob',
       })
-      const dateStamp = new Date().toISOString().slice(0, 10)
+      const disposition = response.headers.get('content-disposition') || ''
+      const name = /(?:^|;)\s*filename=(?:"([^"]+)"|([^;]+))/i.exec(disposition)
+      const filename = (name?.[1] || name?.[2])?.trim().split(/[\\/]/).at(-1)
+      const count = response.headers.get('x-exported-count')
       return {
         csvContent: response.data,
-        filename: `taskflow-tasks-${dateStamp}.csv`,
+        filename: filename || 'taskflow-tasks-' + new Date().toISOString().slice(0, 10) + '.csv',
+        exportedCount: /^\d+$/.test(count ?? '') ? Number(count) : undefined,
       }
     }
 
@@ -925,7 +946,7 @@ export const taskService = {
     if (!APP_CONFIG.useMockApi) {
       const response = await apiClient.post(
         `/projects/${projectId}/tasks`,
-        payload,
+        pickFields(payload, EDITABLE_TASK_FIELDS),
       )
       return response.data.task
     }
@@ -1103,7 +1124,10 @@ export const taskService = {
 
   async updateTask(taskId, payload, currentUser) {
     if (!APP_CONFIG.useMockApi) {
-      const response = await apiClient.patch(`/tasks/${taskId}`, payload)
+      const response = await apiClient.patch(
+        `/tasks/${taskId}`,
+        pickFields(payload, EDITABLE_TASK_FIELDS),
+      )
       return response.data.task
     }
 

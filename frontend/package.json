@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test ./tests/dashboardAnalytics.test.js ./tests/projectManagement.test.js ./tests/taskManagement.test.js ./tests/taskDiscoveryAndBulk.test.js ./tests/overdueAlerts.test.js",
+    "test": "node --import ./tests/mockApiSetup.js --test ./tests/dashboardAnalytics.test.js ./tests/projectManagement.test.js ./tests/taskManagement.test.js ./tests/taskDiscoveryAndBulk.test.js ./tests/overdueAlerts.test.js && node --test ./tests/realApiIntegration.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

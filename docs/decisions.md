@@ -125,3 +125,7 @@ Keep the eight-week date window and visible task selection inside the MongoDB qu
 ## Decision 18 — Write personal dismissals with a date-revision condition
 
 Use the existing embedded dismissal array and a conditional single-task write. A read followed by an unconditional save could add a duplicate or dismiss a newly updated due date. A separate dismissal collection would require extra coordination with assignment and task mutations. Matching the date and revision protects against stale requests and keeps Decision 2's explicit clearing rule. A retry of a successful dismissal returns its original timestamp.
+
+## Decision 19 — Use the live API by default
+
+Keep the existing service boundary and make mock mode explicit. A silent fallback would present seeded browser data during an outage and could mislead users about whether a mutation persisted. The shared Axios client handles token invalidation and error normalization. In live mode the frontend uses the server's task pages, CSV Blob, dashboard totals, and overdue counts to preserve server-side authorization and filtering.

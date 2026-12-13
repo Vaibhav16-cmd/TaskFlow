@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth.js'
 import { alertService } from '../../services/alertService.js'
@@ -9,39 +9,28 @@ export default function MainLayout() {
   const { user } = useAuth()
   const location = useLocation()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-  const [overdueAlertCount, setOverdueAlertCount] = useState(0)
+  const [badge, setBadge] = useState(null)
+  const badgeRequest = useRef(0)
 
-  const refreshAlertCount = useCallback(async () => {
-    if (!user) return
-    try {
-      const result = await alertService.getOverdueAlerts(user)
-      setOverdueAlertCount(result.activeCount)
-    } catch {
-      setOverdueAlertCount(0)
-    }
-  }, [user])
-
-  useEffect(() => {
-    if (!user) return undefined
-    let isMounted = true
-
-    alertService
-      .getOverdueAlerts(user)
-      .then((result) => {
-        if (isMounted) {
-          setOverdueAlertCount(result.activeCount)
+  const refreshAlertCount = useCallback((signal) => {
+    if (!user) return Promise.resolve()
+    const request = ++badgeRequest.current
+    return alertService.getOverdueAlerts(user, { signal })
+      .then(({ activeCount }) => {
+        if (!signal?.aborted && request === badgeRequest.current) {
+          setBadge({ userId: user._id, activeCount })
         }
       })
       .catch(() => {
-        if (isMounted) {
-          setOverdueAlertCount(0)
-        }
+        // Keep the last server count until the next successful refresh.
       })
+  }, [user])
 
-    return () => {
-      isMounted = false
-    }
-  }, [user, location.pathname])
+  useEffect(() => {
+    const controller = new AbortController()
+    refreshAlertCount(controller.signal)
+    return () => controller.abort()
+  }, [refreshAlertCount, location.pathname])
 
   const handleCloseMobileMenu = useCallback(() => {
     setIsMobileMenuOpen(false)
@@ -51,7 +40,7 @@ export default function MainLayout() {
     setIsMobileMenuOpen(true)
   }, [])
 
-  const displayedAlertCount = user ? overdueAlertCount : 0
+  const displayedAlertCount = user && badge?.userId === user._id ? badge.activeCount : 0
 
   return (
     <div className="min-h-screen bg-background flex overflow-x-hidden">

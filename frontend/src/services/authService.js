@@ -1,10 +1,10 @@
-import apiClient from './apiClient.js'
+import apiClient, { getAccessToken, setAccessToken } from './apiClient.js'
 import { APP_CONFIG } from '../constants/appConfig.js'
 import { MOCK_DEMO_CREDENTIALS } from '../mocks/mockData.js'
 import { mockStore } from '../mocks/mockStore.js'
 
 const MOCK_SESSION_KEY = 'taskflow_mock_session'
-const REAL_TOKEN_KEY = 'taskflow_token'
+let authRequest = 0
 
 const delay = (ms = 220) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -22,21 +22,22 @@ export const authService = {
       throw new Error('Email and password are required.')
     }
 
+    const attempt = ++authRequest
     if (!APP_CONFIG.useMockApi) {
-      // Real backend mode: never silently fall back to mock authentication.
       const response = await apiClient.post('/auth/login', {
         email: normalizedEmail,
         password: rawPassword,
-      })
+      }, { skipAuth: true })
       const { token, user } = response.data
-      if (token) {
-        localStorage.setItem(REAL_TOKEN_KEY, token)
-      }
+      if (attempt !== authRequest) throw new Error('This sign-in request was superseded.')
+      if (!token || !user?._id) throw new Error('The server returned an incomplete session.')
+      setAccessToken(token)
       return { user, isMockSession: false }
     }
 
     // Day 1 Mock Demo Mode
     await delay(220)
+    if (attempt !== authRequest) throw new Error('This sign-in request was superseded.')
     const matchedCredential = MOCK_DEMO_CREDENTIALS.find(
       (cred) =>
         cred.email.toLowerCase() === normalizedEmail &&
@@ -69,12 +70,14 @@ export const authService = {
 
   async restoreSession() {
     if (!APP_CONFIG.useMockApi) {
-      const token = localStorage.getItem(REAL_TOKEN_KEY)
+      const attempt = authRequest
+      const token = getAccessToken()
       if (!token) {
         return null
       }
       // Real backend mode: verify token with backend; do not fall back to mock users.
       const response = await apiClient.get('/auth/me')
+      if (attempt !== authRequest || getAccessToken() !== token) return null
       return { user: response.data.user, isMockSession: false }
     }
 
@@ -105,11 +108,11 @@ export const authService = {
   },
 
   async logout() {
+    ++authRequest
     if (!APP_CONFIG.useMockApi) {
-      localStorage.removeItem(REAL_TOKEN_KEY)
+      setAccessToken(null)
       return
     }
-    await delay(80)
     localStorage.removeItem(MOCK_SESSION_KEY)
   },
 
