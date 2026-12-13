@@ -3,10 +3,13 @@ import {
   addTaskCommentHandler,
   addTaskDependencyHandler,
   assignUsersHandler,
+  bulkUpdateTasksHandler,
   deleteTaskHandler,
+  exportTasksCsvHandler,
   getMyTasksHandler,
   getTaskByIdHandler,
   getTaskTimelineHandler,
+  queryTasksHandler,
   removeTaskDependencyHandler,
   transitionTaskStatusHandler,
   unassignUserHandler,
@@ -21,6 +24,10 @@ const router = Router()
 router.use(requireAuth)
 
 // Static task collection routes MUST be registered before dynamic `/:taskId` routes
+router.get('/', asyncHandler(queryTasksHandler))
+router.get('/export/csv', asyncHandler(exportTasksCsvHandler))
+router.get('/export', asyncHandler(exportTasksCsvHandler))
+router.post('/bulk', asyncHandler(bulkUpdateTasksHandler))
 router.get('/my', asyncHandler(getMyTasksHandler))
 
 router.get(

@@ -3,7 +3,9 @@ import {
   ROLES,
   TASK_EVENT_TYPES,
   TASK_PRIORITIES,
+  TASK_PRIORITY_LIST,
   TASK_STATUSES,
+  TASK_STATUS_LIST,
 } from '../constants/domainConstants.js'
 import {
   assertProjectAccess,
@@ -11,6 +13,7 @@ import {
 } from '../middleware/authMiddleware.js'
 import { Project, Task, TaskEvent, User } from '../models/index.js'
 import AppError from '../utils/AppError.js'
+import { generateTasksCsv } from '../utils/csvExport.js'
 import {
   getTaskTransitionOptions,
   getUnfinishedBlockers,
@@ -20,6 +23,42 @@ import {
   validateTaskAssignees,
   validateTaskDependencies,
 } from '../utils/taskLifecycle.js'
+
+export const DEFAULT_TASK_PAGE_SIZE = 8
+export const MAX_TASK_PAGE_SIZE = 100
+export const MAX_SEARCH_QUERY_LENGTH = 200
+export const MAX_BULK_TASK_IDS = 50
+
+export const TASK_SORT_FIELDS = Object.freeze({
+  UPDATED_AT: 'updatedAt',
+  DUE_DATE: 'dueDate',
+  PRIORITY: 'priority',
+})
+
+const VALID_SORT_FIELD_LIST = Object.freeze(Object.values(TASK_SORT_FIELDS))
+
+const ALLOWED_DISCOVERY_QUERY_PARAMS = new Set([
+  'search',
+  'project',
+  'status',
+  'assignee',
+  'priority',
+  'overdue',
+  'overdueOnly',
+  'sortBy',
+  'sortOrder',
+  'page',
+  'limit',
+])
+
+const ALLOWED_BULK_STATUS_FIELDS = new Set(['taskIds', 'action', 'status'])
+const ALLOWED_BULK_ASSIGNEE_FIELDS = new Set([
+  'taskIds',
+  'action',
+  'mode',
+  'userIds',
+])
+const ALLOWED_BULK_DUEDATE_FIELDS = new Set(['taskIds', 'action', 'dueDate'])
 
 const ALLOWED_CREATE_FIELDS = new Set([
   'title',
@@ -82,7 +121,7 @@ function assertValidObjectId(id, label = 'identifier') {
       'INVALID_IDENTIFIER',
     )
   }
-  return clean
+  return clean.toLowerCase()
 }
 
 function assertAllowedFields(payload, allowedSet) {
@@ -134,7 +173,7 @@ function isTransactionsUnsupportedError(error) {
  * Executes multi-document task + timeline writes inside a MongoDB replica-set ACID transaction.
  * Falls back to non-transactional execution ONLY if run on a standalone non-replica-set `mongod`.
  */
-export async function runWithTransaction(workFn) {
+export async function runWithTransaction(workFn, { allowStandalone = true } = {}) {
   const session = await mongoose.startSession()
   try {
     let txResult
@@ -144,7 +183,12 @@ export async function runWithTransaction(workFn) {
     return txResult
   } catch (error) {
     if (isTransactionsUnsupportedError(error)) {
-      return workFn(null)
+      if (allowStandalone) return workFn(null)
+      throw new AppError(
+        'Bulk task updates require MongoDB transaction support.',
+        503,
+        'TRANSACTIONS_REQUIRED',
+      )
     }
     throw error
   } finally {
@@ -1829,5 +1873,1155 @@ export async function addTaskComment(taskId, payload, actor, options = {}) {
   return {
     event: enrichedEvent,
     task: enrichedTask,
+  }
+}
+
+function escapeRegexLiteral(input) {
+  return String(input).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function parseOptionalBooleanQueryParam(rawValue, paramName) {
+  if (rawValue === undefined || rawValue === '') {
+    return null
+  }
+  if (rawValue === true || rawValue === 'true') {
+    return true
+  }
+  if (rawValue === false || rawValue === 'false') {
+    return false
+  }
+  throw new AppError(
+    `Query parameter "${paramName}" must be true or false.`,
+    400,
+    'VALIDATION_ERROR',
+  )
+}
+
+function parseBoundedPositiveIntParam(
+  rawValue,
+  paramName,
+  defaultValue,
+  maxValue,
+) {
+  if (rawValue === undefined || rawValue === '') {
+    return defaultValue
+  }
+  if (typeof rawValue !== 'string' && typeof rawValue !== 'number') {
+    throw new AppError(
+      `Query parameter "${paramName}" must be a positive integer.`,
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+  const strVal = String(rawValue).trim()
+  if (!/^[1-9][0-9]*$/.test(strVal)) {
+    throw new AppError(
+      `Query parameter "${paramName}" must be a positive integer (>= 1).`,
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+  const parsed = Number.parseInt(strVal, 10)
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maxValue) {
+    throw new AppError(
+      `Query parameter "${paramName}" must be between 1 and ${maxValue}.`,
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+  return parsed
+}
+
+/**
+ * Validates discovery/export query parameters and builds a server-side MongoDB aggregation
+ * pipeline applying authorization scope FIRST (active projects accessible to `actor`,
+ * `isDeleted: false`), followed by filters and deterministic sorting (`_id: 1` tie-breaker).
+ */
+async function buildServerDiscoverySpec(
+  rawQuery = {},
+  actor,
+  nowDate = new Date(),
+) {
+  assertAuthenticatedActor(actor)
+  assertPlainObject(rawQuery, 'Query parameters')
+
+  const unsupportedParams = Object.keys(rawQuery).filter(
+    (key) => !ALLOWED_DISCOVERY_QUERY_PARAMS.has(key),
+  )
+  if (unsupportedParams.length > 0) {
+    throw new AppError(
+      `Unsupported query parameter(s): ${unsupportedParams.join(', ')}.`,
+      400,
+      'UNSUPPORTED_QUERY_PARAM',
+    )
+  }
+
+  let trimmedSearch = ''
+  if (rawQuery.search !== undefined && rawQuery.search !== null) {
+    if (typeof rawQuery.search !== 'string') {
+      throw new AppError(
+        'Query parameter "search" must be a string.',
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    trimmedSearch = rawQuery.search.trim()
+    if (trimmedSearch.length > MAX_SEARCH_QUERY_LENGTH) {
+      throw new AppError(
+        `Search query must be ${MAX_SEARCH_QUERY_LENGTH} characters or fewer.`,
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+  }
+
+  let projectFilterId = ''
+  if (
+    rawQuery.project !== undefined &&
+    rawQuery.project !== '' &&
+    rawQuery.project !== 'all'
+  ) {
+    if (typeof rawQuery.project !== 'string') {
+      throw new AppError(
+        'Invalid project filter format.',
+        400,
+        'INVALID_IDENTIFIER',
+      )
+    }
+    projectFilterId = assertValidObjectId(rawQuery.project, 'project')
+  }
+
+  let statusFilter = ''
+  if (
+    rawQuery.status !== undefined &&
+    rawQuery.status !== '' &&
+    rawQuery.status !== 'all'
+  ) {
+    if (
+      typeof rawQuery.status !== 'string' ||
+      !TASK_STATUS_LIST.includes(rawQuery.status.trim())
+    ) {
+      throw new AppError(
+        `Status filter must be one of: ${TASK_STATUS_LIST.join(', ')}.`,
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    statusFilter = rawQuery.status.trim()
+  }
+
+  let priorityFilter = ''
+  if (
+    rawQuery.priority !== undefined &&
+    rawQuery.priority !== '' &&
+    rawQuery.priority !== 'all'
+  ) {
+    if (
+      typeof rawQuery.priority !== 'string' ||
+      !TASK_PRIORITY_LIST.includes(rawQuery.priority.trim())
+    ) {
+      throw new AppError(
+        `Priority filter must be one of: ${TASK_PRIORITY_LIST.join(', ')}.`,
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    priorityFilter = rawQuery.priority.trim()
+  }
+
+  let assigneeFilter = ''
+  if (
+    rawQuery.assignee !== undefined &&
+    rawQuery.assignee !== '' &&
+    rawQuery.assignee !== 'all'
+  ) {
+    if (typeof rawQuery.assignee !== 'string') {
+      throw new AppError(
+        'Invalid assignee filter format.',
+        400,
+        'INVALID_IDENTIFIER',
+      )
+    }
+    const candidateAssignee = rawQuery.assignee.trim()
+    if (candidateAssignee === 'unassigned') {
+      assigneeFilter = 'unassigned'
+    } else {
+      assigneeFilter = assertValidObjectId(candidateAssignee, 'assignee')
+    }
+  }
+
+  const overdueParsed = parseOptionalBooleanQueryParam(
+    rawQuery.overdue,
+    'overdue',
+  )
+  const overdueOnlyParsed = parseOptionalBooleanQueryParam(
+    rawQuery.overdueOnly,
+    'overdueOnly',
+  )
+  if (
+    overdueParsed !== null &&
+    overdueOnlyParsed !== null &&
+    overdueParsed !== overdueOnlyParsed
+  ) {
+    throw new AppError(
+      'Conflicting "overdue" and "overdueOnly" query parameters.',
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+  const overdueOnly = Boolean(overdueParsed || overdueOnlyParsed)
+
+  let sortBy = TASK_SORT_FIELDS.UPDATED_AT
+  if (rawQuery.sortBy !== undefined && rawQuery.sortBy !== '') {
+    if (
+      typeof rawQuery.sortBy !== 'string' ||
+      !VALID_SORT_FIELD_LIST.includes(rawQuery.sortBy.trim())
+    ) {
+      throw new AppError(
+        `sortBy must be one of: ${VALID_SORT_FIELD_LIST.join(', ')}.`,
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    sortBy = rawQuery.sortBy.trim()
+  }
+
+  let sortOrder = 'desc'
+  if (rawQuery.sortOrder !== undefined && rawQuery.sortOrder !== '') {
+    if (
+      typeof rawQuery.sortOrder !== 'string' ||
+      !['asc', 'desc'].includes(rawQuery.sortOrder.trim())
+    ) {
+      throw new AppError(
+        'sortOrder must be either "asc" or "desc".',
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    sortOrder = rawQuery.sortOrder.trim()
+  }
+
+  const page = parseBoundedPositiveIntParam(rawQuery.page, 'page', 1, 100000)
+  const limit = parseBoundedPositiveIntParam(
+    rawQuery.limit,
+    'limit',
+    DEFAULT_TASK_PAGE_SIZE,
+    MAX_TASK_PAGE_SIZE,
+  )
+
+  // Step 1: Resolve authorized active project IDs on the server BEFORE querying tasks
+  const actorObjId = new mongoose.Types.ObjectId(String(actor._id))
+  const projectScopeFilter = { isArchived: false }
+  if (actor.role !== ROLES.MANAGER) {
+    projectScopeFilter.members = actorObjId
+  }
+
+  const accessibleProjects = await Project.find(projectScopeFilter)
+    .select('_id')
+    .lean()
+  const accessibleIdSet = new Set(accessibleProjects.map((p) => String(p._id)))
+
+  let scopedProjectIds = []
+  if (projectFilterId) {
+    // Intersect user-supplied project filter with authorized active project scope
+    if (accessibleIdSet.has(projectFilterId)) {
+      scopedProjectIds = [new mongoose.Types.ObjectId(projectFilterId)]
+    } else {
+      scopedProjectIds = []
+    }
+  } else {
+    scopedProjectIds = accessibleProjects.map((p) => p._id)
+  }
+
+  if (scopedProjectIds.length === 0) {
+    return {
+      isEmptyScope: true,
+      page,
+      limit,
+      sortBy,
+      sortOrder,
+      nowDate,
+      pipelineStages: [],
+    }
+  }
+
+  // Step 2: Build server-side MongoDB $match clauses
+  const andClauses = [
+    {
+      project:
+        scopedProjectIds.length === 1
+          ? scopedProjectIds[0]
+          : { $in: scopedProjectIds },
+    },
+    { isDeleted: false },
+  ]
+
+  if (statusFilter) {
+    andClauses.push({ status: statusFilter })
+  }
+
+  if (priorityFilter) {
+    andClauses.push({ priority: priorityFilter })
+  }
+
+  if (assigneeFilter === 'unassigned') {
+    andClauses.push({ assignees: { $size: 0 } })
+  } else if (assigneeFilter) {
+    andClauses.push({ assignees: new mongoose.Types.ObjectId(assigneeFilter) })
+  }
+
+  if (overdueOnly) {
+    andClauses.push({
+      status: { $ne: TASK_STATUSES.DONE },
+      dueDate: { $ne: null, $lt: nowDate },
+    })
+  }
+
+  if (trimmedSearch) {
+    const safeRegex = new RegExp(escapeRegexLiteral(trimmedSearch), 'i')
+    andClauses.push({
+      $or: [{ title: safeRegex }, { description: safeRegex }],
+    })
+  }
+
+  const pipelineStages = [{ $match: { $and: andClauses } }]
+
+  // Step 3: Build deterministic server-side sorting stages (with `_id: 1` tie-breaker)
+  const sortDirection = sortOrder === 'asc' ? 1 : -1
+
+  if (sortBy === TASK_SORT_FIELDS.DUE_DATE) {
+    // NULLS LAST in both ascending and descending directions
+    pipelineStages.push(
+      {
+        $addFields: {
+          _hasNullDueDate: {
+            $cond: [{ $eq: [{ $ifNull: ['$dueDate', null] }, null] }, 1, 0],
+          },
+        },
+      },
+      {
+        $sort: {
+          _hasNullDueDate: 1,
+          dueDate: sortDirection,
+          updatedAt: -1,
+          _id: 1,
+        },
+      },
+      {
+        $project: { _hasNullDueDate: 0 },
+      },
+    )
+  } else if (sortBy === TASK_SORT_FIELDS.PRIORITY) {
+    // Business priority rank (`low: 1 < medium: 2 < high: 3 < urgent: 4`) rather than alphabetical
+    pipelineStages.push(
+      {
+        $addFields: {
+          _priorityRank: {
+            $switch: {
+              branches: [
+                {
+                  case: { $eq: ['$priority', TASK_PRIORITIES.URGENT] },
+                  then: 4,
+                },
+                {
+                  case: { $eq: ['$priority', TASK_PRIORITIES.HIGH] },
+                  then: 3,
+                },
+                {
+                  case: { $eq: ['$priority', TASK_PRIORITIES.MEDIUM] },
+                  then: 2,
+                },
+                {
+                  case: { $eq: ['$priority', TASK_PRIORITIES.LOW] },
+                  then: 1,
+                },
+              ],
+              default: 0,
+            },
+          },
+        },
+      },
+      {
+        $sort: {
+          _priorityRank: sortDirection,
+          updatedAt: -1,
+          _id: 1,
+        },
+      },
+      {
+        $project: { _priorityRank: 0 },
+      },
+    )
+  } else {
+    pipelineStages.push({
+      $sort: {
+        updatedAt: sortDirection,
+        _id: 1,
+      },
+    })
+  }
+
+  return {
+    isEmptyScope: false,
+    page,
+    limit,
+    sortBy,
+    sortOrder,
+    nowDate,
+    pipelineStages,
+  }
+}
+
+/**
+ * GET /api/tasks
+ * Server-side global task discovery executing authorization scoping, search, multi-criteria
+ * filtering, deterministic sorting, total count, and pagination inside MongoDB (`$facet`).
+ */
+export async function queryTasks(rawQuery = {}, actor) {
+  const nowDate = new Date()
+  const spec = await buildServerDiscoverySpec(rawQuery, actor, nowDate)
+
+  if (spec.isEmptyScope) {
+    return {
+      tasks: [],
+      pagination: {
+        totalItems: 0,
+        page: spec.page,
+        limit: spec.limit,
+        totalPages: 1,
+        hasPrevPage: spec.page > 1,
+        hasNextPage: false,
+      },
+    }
+  }
+
+  const skipCount = (spec.page - 1) * spec.limit
+  const [facetResult] = await Task.aggregate([
+    ...spec.pipelineStages,
+    {
+      $facet: {
+        metadata: [{ $count: 'totalItems' }],
+        docs: [{ $skip: skipCount }, { $limit: spec.limit }],
+      },
+    },
+  ])
+
+  const totalItems = facetResult?.metadata?.[0]?.totalItems ?? 0
+  const pageDocs = facetResult?.docs ?? []
+  const totalPages = Math.max(1, Math.ceil(totalItems / spec.limit))
+  const enrichedTasks = await enrichTasks(pageDocs)
+
+  return {
+    tasks: enrichedTasks,
+    pagination: {
+      totalItems,
+      page: spec.page,
+      limit: spec.limit,
+      totalPages,
+      hasPrevPage: spec.page > 1,
+      hasNextPage: spec.page < totalPages,
+    },
+  }
+}
+
+/**
+ * GET /api/tasks/export/csv (aliased at GET /api/tasks/export)
+ * Reuses `buildServerDiscoverySpec` so authorization scope, search, filters, and sorting match
+ * `GET /api/tasks` identically while exporting ALL matching rows across every page.
+ */
+export async function exportTasksCsv(rawQuery = {}, actor) {
+  const nowDate = new Date()
+  const spec = await buildServerDiscoverySpec(rawQuery, actor, nowDate)
+
+  const matchedDocs = spec.isEmptyScope
+    ? []
+    : await Task.aggregate(spec.pipelineStages)
+  const enrichedTasks = await enrichTasks(matchedDocs)
+  const csvContent = generateTasksCsv(enrichedTasks, nowDate.getTime())
+  const dateStamp = nowDate.toISOString().slice(0, 10)
+
+  return {
+    csvContent,
+    filename: `taskflow-tasks-${dateStamp}.csv`,
+    exportedCount: enrichedTasks.length,
+  }
+}
+
+/**
+ * POST /api/tasks/bulk
+ * Evaluates and executes per-task bulk mutations (`status`, `assignees`, `dueDate`) independently
+ * with partial-success reporting, per-task ACID transaction atomicity (`Task` + `TaskEvent`),
+ * pre-batch blocker snapshot determinism, and zero unauthorized task detail leakage.
+ */
+export async function bulkUpdateTasks(payload, actor, options = {}) {
+  assertAuthenticatedActor(actor)
+  assertPlainObject(payload)
+
+  const action =
+    typeof payload.action === 'string' ? payload.action.trim() : ''
+  if (!['status', 'assignees', 'dueDate'].includes(action)) {
+    throw new AppError(
+      'Unsupported bulk operation. Expected action to be "status", "assignees", or "dueDate".',
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+
+  if (action === 'status') {
+    assertAllowedFields(payload, ALLOWED_BULK_STATUS_FIELDS)
+  } else if (action === 'assignees') {
+    assertAllowedFields(payload, ALLOWED_BULK_ASSIGNEE_FIELDS)
+  } else {
+    assertAllowedFields(payload, ALLOWED_BULK_DUEDATE_FIELDS)
+  }
+
+  if (!Array.isArray(payload.taskIds) || payload.taskIds.length === 0) {
+    throw new AppError(
+      'Select at least one task for a bulk operation.',
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+
+  if (payload.taskIds.length > MAX_BULK_TASK_IDS * 2) {
+    throw new AppError(
+      `Bulk operations accept at most ${MAX_BULK_TASK_IDS} unique tasks per request.`,
+      400,
+      'BULK_LIMIT_EXCEEDED',
+    )
+  }
+
+  const normalizedTaskIds = []
+  for (const rawId of payload.taskIds) {
+    if (typeof rawId !== 'string') {
+      throw new AppError(
+        'Every entry in taskIds must be a valid 24-character ObjectId string.',
+        400,
+        'INVALID_IDENTIFIER',
+      )
+    }
+    normalizedTaskIds.push(assertValidObjectId(rawId, 'taskId'))
+  }
+
+  const uniqueTaskIds = Array.from(new Set(normalizedTaskIds))
+  if (uniqueTaskIds.length === 0) {
+    throw new AppError(
+      'Select at least one task for a bulk operation.',
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+  if (uniqueTaskIds.length > MAX_BULK_TASK_IDS) {
+    throw new AppError(
+      `Bulk operations support at most ${MAX_BULK_TASK_IDS} tasks per request.`,
+      400,
+      'BULK_LIMIT_EXCEEDED',
+    )
+  }
+
+  let rawTargetStatus = ''
+  if (action === 'status') {
+    if (typeof payload.status !== 'string' || !payload.status.trim()) {
+      throw new AppError(
+        'Target status is required for bulk status update.',
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    rawTargetStatus = payload.status.trim()
+    if (
+      rawTargetStatus !== 'UNBLOCK' &&
+      !TASK_STATUS_LIST.includes(rawTargetStatus)
+    ) {
+      throw new AppError(
+        `"${rawTargetStatus}" is not a valid target status.`,
+        400,
+        'INVALID_STATUS',
+      )
+    }
+  }
+
+  let assigneeMode = 'add'
+  let cleanUserIds = []
+  if (action === 'assignees') {
+    assigneeMode =
+      payload.mode !== undefined
+        ? typeof payload.mode === 'string'
+          ? payload.mode.trim()
+          : ''
+        : 'add'
+    if (!['add', 'remove', 'replace'].includes(assigneeMode)) {
+      throw new AppError(
+        'Bulk assignee mode must be "add", "remove", or "replace".',
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    if (!Array.isArray(payload.userIds)) {
+      throw new AppError(
+        'userIds must be provided as an array for bulk assignee updates.',
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    const validatedUsers = payload.userIds.map((uid) => {
+      if (typeof uid !== 'string') {
+        throw new AppError(
+          'Every userId in userIds must be a valid 24-character ObjectId string.',
+          400,
+          'INVALID_IDENTIFIER',
+        )
+      }
+      return assertValidObjectId(uid, 'userId')
+    })
+    cleanUserIds = Array.from(new Set(validatedUsers))
+    if (
+      (assigneeMode === 'add' || assigneeMode === 'remove') &&
+      cleanUserIds.length === 0
+    ) {
+      throw new AppError(
+        'Select at least one team member to add or remove.',
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+  }
+
+  let dueResult = { valid: true, date: null, iso: null }
+  if (action === 'dueDate') {
+    if (!Object.hasOwn(payload, 'dueDate')) {
+      throw new AppError(
+        'Field "dueDate" is required for bulk due-date updates (pass null or "" to clear).',
+        400,
+        'VALIDATION_ERROR',
+      )
+    }
+    dueResult = normalizeTaskDueDate(payload.dueDate)
+    if (!dueResult.valid) {
+      throw new AppError(dueResult.reason, 400, dueResult.code)
+    }
+  }
+
+  // An unfinished blocker cannot be satisfied by completing it earlier in this batch.
+  const preBatchTasks =
+    rawTargetStatus === TASK_STATUSES.DONE
+      ? await fetchTasksByIdMap(uniqueTaskIds)
+      : new Map()
+
+  const actorObjId = new mongoose.Types.ObjectId(String(actor._id))
+  const results = []
+
+  for (const taskId of uniqueTaskIds) {
+    let authorizedTaskMeta = null
+
+    try {
+      const itemOutcome = await runWithTransaction(async (session) => {
+        const sessionOpt = session ? { session } : {}
+        authorizedTaskMeta = null
+
+        const taskQuery = Task.findById(taskId)
+        if (session) taskQuery.session(session)
+        const task = await taskQuery
+
+        if (!task) {
+          return {
+            taskId,
+            taskKey: 'Unavailable',
+            title: 'Unavailable task',
+            success: false,
+            code: 'TASK_NOT_FOUND',
+            message: null,
+            reason:
+              'Task does not exist or you do not have permission to modify it.',
+          }
+        }
+
+        const projectQuery = Project.findById(task.project)
+        if (session) projectQuery.session(session)
+        const project = await projectQuery
+
+        // Never expose unauthorized taskKey, title, or project details
+        if (!project || !canUserAccessProject(project, actor)) {
+          return {
+            taskId,
+            taskKey: 'Restricted',
+            title: 'Restricted task',
+            success: false,
+            code: 'FORBIDDEN',
+            message: null,
+            reason: 'You do not have permission to modify this task.',
+          }
+        }
+
+        authorizedTaskMeta = {
+          taskKey: task.taskKey,
+          title: task.title,
+        }
+
+        if (task.isDeleted) {
+          return {
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: false,
+            code: 'DELETED_TASK_READ_ONLY',
+            message: null,
+            reason: 'Deleted tasks are read-only and cannot be modified.',
+          }
+        }
+
+        if (project.isArchived) {
+          return {
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: false,
+            code: 'ARCHIVED_PROJECT_READ_ONLY',
+            message: null,
+            reason: `Project ${project.key} is archived and read-only.`,
+          }
+        }
+
+        const now = new Date()
+
+        if (action === 'status') {
+          let resolvedTargetStatus = rawTargetStatus
+          if (rawTargetStatus === 'UNBLOCK') {
+            if (task.status !== TASK_STATUSES.BLOCKED) {
+              return {
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                code: 'ILLEGAL_STATUS_TRANSITION',
+                message: null,
+                reason: `Task ${task.taskKey} is currently "${task.status}"; only Blocked tasks can be unblocked.`,
+              }
+            }
+            resolvedTargetStatus = task.blockedFromStatus || ''
+          }
+
+          const activeBlockers = []
+          if (resolvedTargetStatus === TASK_STATUSES.DONE) {
+            const blockerIds = (task.blockedBy || []).map((id) => String(id))
+            const currentBlockers = await fetchTasksByIdMap(blockerIds, session)
+            for (const [id, blocker] of currentBlockers) {
+              if (blocker.isDeleted) continue
+              const beforeBatch = preBatchTasks.get(id)
+              // Honor current dependencies and reject blockers completed by this batch.
+              activeBlockers.push(
+                blocker.status === TASK_STATUSES.DONE &&
+                  beforeBatch &&
+                  !beforeBatch.isDeleted &&
+                  beforeBatch.status !== TASK_STATUSES.DONE
+                  ? beforeBatch
+                  : blocker,
+              )
+            }
+          }
+
+          const check = validateStatusTransition(
+            task,
+            resolvedTargetStatus,
+            activeBlockers,
+            now,
+          )
+          if (!check.valid) {
+            return {
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: false,
+              code: check.code,
+              message: null,
+              reason: check.reason,
+            }
+          }
+
+          const previousStatus = task.status
+          task.status = check.nextFields.status
+          task.blockedFromStatus = check.nextFields.blockedFromStatus
+          task.completedAt = check.nextFields.completedAt
+          await task.save(sessionOpt)
+
+          project.updatedAt = now
+          await project.save(sessionOpt)
+
+          if (typeof options._afterTaskWriteHook === 'function') {
+            await options._afterTaskWriteHook(task, session)
+          }
+
+          await TaskEvent.insertMany(
+            [
+              {
+                task: task._id,
+                actor: actorObjId,
+                eventType: TASK_EVENT_TYPES.FIELD_CHANGED,
+                field: 'status',
+                oldValue: previousStatus,
+                newValue: task.status,
+                commentBody: null,
+                createdAt: now,
+              },
+            ],
+            { ...sessionOpt, ordered: true },
+          )
+
+          return {
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: true,
+            code: null,
+            message: `Status changed from ${previousStatus} to ${task.status}.`,
+            reason: null,
+          }
+        }
+
+        if (action === 'assignees') {
+          const currentAssigneeIds = (task.assignees || []).map((id) =>
+            String(id),
+          )
+          const currentSet = new Set(currentAssigneeIds)
+          const userDocsById = await fetchUsersByIdMap(cleanUserIds, session)
+
+          if (assigneeMode === 'add') {
+            const val = validateTaskAssignees({
+              assigneeIds: cleanUserIds,
+              project,
+              userDocsById,
+            })
+            if (!val.valid) {
+              return {
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                code: val.code,
+                message: null,
+                reason: val.reason,
+              }
+            }
+
+            const addedUsers = val.assigneeIds.filter(
+              (uid) => !currentSet.has(uid),
+            )
+            if (addedUsers.length === 0) {
+              return {
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                code: 'NO_OP_ASSIGNEES',
+                message: null,
+                reason:
+                  'Selected team member(s) are already assigned to this task.',
+              }
+            }
+
+            const nextAssigneeIds = [...currentAssigneeIds, ...addedUsers]
+            task.assignees = nextAssigneeIds.map(
+              (id) => new mongoose.Types.ObjectId(id),
+            )
+            await task.save(sessionOpt)
+
+            project.updatedAt = now
+            await project.save(sessionOpt)
+
+            if (typeof options._afterTaskWriteHook === 'function') {
+              await options._afterTaskWriteHook(task, session)
+            }
+
+            const events = addedUsers.map((uid) => ({
+              task: task._id,
+              actor: actorObjId,
+              eventType: TASK_EVENT_TYPES.ASSIGNED,
+              field: 'assignees',
+              oldValue: null,
+              newValue: uid,
+              commentBody: null,
+              createdAt: now,
+            }))
+            await TaskEvent.insertMany(events, { ...sessionOpt, ordered: true })
+
+            const addedNames = addedUsers
+              .map((uid) => userDocsById.get(uid)?.name || uid)
+              .join(', ')
+            return {
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: true,
+              code: null,
+              message: `Assigned ${addedNames}.`,
+              reason: null,
+            }
+          }
+
+          if (assigneeMode === 'remove') {
+            const unknownUser = cleanUserIds.find(
+              (uid) => !userDocsById.has(uid),
+            )
+            if (unknownUser) {
+              return {
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                code: 'ASSIGNEE_NOT_FOUND',
+                message: null,
+                reason: 'Selected assignee does not exist.',
+              }
+            }
+
+            const removeSet = new Set(cleanUserIds)
+            const removedUsers = currentAssigneeIds.filter((uid) =>
+              removeSet.has(uid),
+            )
+            if (removedUsers.length === 0) {
+              return {
+                taskId,
+                taskKey: task.taskKey,
+                title: task.title,
+                success: false,
+                code: 'NO_OP_ASSIGNEES',
+                message: null,
+                reason:
+                  'Selected team member(s) are not currently assigned to this task.',
+              }
+            }
+
+            task.assignees = task.assignees.filter(
+              (id) => !removeSet.has(String(id)),
+            )
+            task.alertDismissals = (task.alertDismissals || []).filter(
+              (entry) => !removeSet.has(String(entry.user)),
+            )
+            await task.save(sessionOpt)
+
+            project.updatedAt = now
+            await project.save(sessionOpt)
+
+            if (typeof options._afterTaskWriteHook === 'function') {
+              await options._afterTaskWriteHook(task, session)
+            }
+
+            const events = removedUsers.map((uid) => ({
+              task: task._id,
+              actor: actorObjId,
+              eventType: TASK_EVENT_TYPES.UNASSIGNED,
+              field: 'assignees',
+              oldValue: uid,
+              newValue: null,
+              commentBody: null,
+              createdAt: now,
+            }))
+            await TaskEvent.insertMany(events, { ...sessionOpt, ordered: true })
+
+            const removedNames = removedUsers
+              .map((uid) => userDocsById.get(uid)?.name || uid)
+              .join(', ')
+            return {
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: true,
+              code: null,
+              message: `Unassigned ${removedNames}.`,
+              reason: null,
+            }
+          }
+
+          // replace mode
+          const val = validateTaskAssignees({
+            assigneeIds: cleanUserIds,
+            project,
+            userDocsById,
+          })
+          if (!val.valid) {
+            return {
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: false,
+              code: val.code,
+              message: null,
+              reason: val.reason,
+            }
+          }
+
+          const nextSet = new Set(val.assigneeIds)
+          const addedUsers = val.assigneeIds.filter(
+            (uid) => !currentSet.has(uid),
+          )
+          const removedUsers = currentAssigneeIds.filter(
+            (uid) => !nextSet.has(uid),
+          )
+
+          if (addedUsers.length === 0 && removedUsers.length === 0) {
+            return {
+              taskId,
+              taskKey: task.taskKey,
+              title: task.title,
+              success: false,
+              code: 'NO_OP_ASSIGNEES',
+              message: null,
+              reason: 'Task already has the exact selected assignee set.',
+            }
+          }
+
+          task.assignees = val.assigneeIds.map(
+            (id) => new mongoose.Types.ObjectId(id),
+          )
+          task.alertDismissals = (task.alertDismissals || []).filter((entry) =>
+            nextSet.has(String(entry.user)),
+          )
+          await task.save(sessionOpt)
+
+          project.updatedAt = now
+          await project.save(sessionOpt)
+
+          if (typeof options._afterTaskWriteHook === 'function') {
+            await options._afterTaskWriteHook(task, session)
+          }
+
+          const events = [
+            ...addedUsers.map((uid) => ({
+              task: task._id,
+              actor: actorObjId,
+              eventType: TASK_EVENT_TYPES.ASSIGNED,
+              field: 'assignees',
+              oldValue: null,
+              newValue: uid,
+              commentBody: null,
+              createdAt: now,
+            })),
+            ...removedUsers.map((uid) => ({
+              task: task._id,
+              actor: actorObjId,
+              eventType: TASK_EVENT_TYPES.UNASSIGNED,
+              field: 'assignees',
+              oldValue: uid,
+              newValue: null,
+              commentBody: null,
+              createdAt: now,
+            })),
+          ]
+          await TaskEvent.insertMany(events, { ...sessionOpt, ordered: true })
+
+          const summaryLabel =
+            val.assigneeIds.length === 0
+              ? 'Cleared all assignees.'
+              : `Replaced assignees with ${val.assigneeIds
+                  .map((uid) => userDocsById.get(uid)?.name || uid)
+                  .join(', ')}.`
+
+          return {
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: true,
+            code: null,
+            message: summaryLabel,
+            reason: null,
+          }
+        }
+
+        // dueDate action
+        const prevDueMs = task.dueDate ? new Date(task.dueDate).getTime() : null
+        const nextDueMs = dueResult.date
+          ? new Date(dueResult.date).getTime()
+          : null
+
+        if (prevDueMs === nextDueMs) {
+          return {
+            taskId,
+            taskKey: task.taskKey,
+            title: task.title,
+            success: false,
+            code: 'NO_OP_DUE_DATE',
+            message: null,
+            reason: dueResult.iso
+              ? `Task already has due date ${dueResult.iso.slice(0, 10)}.`
+              : 'Task already has no due date.',
+          }
+        }
+
+        const prevDueIso = task.dueDate
+          ? new Date(task.dueDate).toISOString()
+          : null
+        const nextRevision = Number(task.dueDateRevision || 0) + 1
+
+        task.dueDate = dueResult.date
+        task.dueDateRevision = nextRevision
+        task.alertDismissals = []
+        await task.save(sessionOpt)
+
+        project.updatedAt = now
+        await project.save(sessionOpt)
+
+        if (typeof options._afterTaskWriteHook === 'function') {
+          await options._afterTaskWriteHook(task, session)
+        }
+
+        await TaskEvent.insertMany(
+          [
+            {
+              task: task._id,
+              actor: actorObjId,
+              eventType: TASK_EVENT_TYPES.FIELD_CHANGED,
+              field: 'dueDate',
+              oldValue: prevDueIso,
+              newValue: dueResult.iso,
+              commentBody: null,
+              metadata: { dueDateRevision: nextRevision },
+              createdAt: now,
+            },
+          ],
+          { ...sessionOpt, ordered: true },
+        )
+
+        return {
+          taskId,
+          taskKey: task.taskKey,
+          title: task.title,
+          success: true,
+          code: null,
+          message: dueResult.iso
+            ? `Due date set to ${dueResult.iso.slice(0, 10)}.`
+            : 'Due date cleared.',
+          reason: null,
+        }
+      }, { allowStandalone: false })
+
+      results.push(itemOutcome)
+    } catch (itemError) {
+      const safeReason =
+        itemError instanceof AppError || itemError?.isOperational
+          ? itemError.message
+          : 'Task update rolled back due to an internal persistence error.'
+      results.push({
+        taskId,
+        taskKey: authorizedTaskMeta?.taskKey || 'Unavailable',
+        title: authorizedTaskMeta?.title || 'Unavailable task',
+        success: false,
+        code: itemError?.code || 'TRANSACTION_ABORTED',
+        message: null,
+        reason: safeReason,
+      })
+    }
+  }
+
+  const succeededCount = results.filter((r) => r.success).length
+  const failedCount = results.length - succeededCount
+
+  return {
+    summary: {
+      action,
+      totalRequested: results.length,
+      succeededCount,
+      failedCount,
+    },
+    results,
   }
 }

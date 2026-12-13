@@ -279,3 +279,21 @@ Authorized Phase 10 (and subsequently confirmed MongoDB Atlas Network Access IP 
 
 - **MongoDB Atlas IP whitelist handshake pause:** During the initial live integration run against `taskflow_test`, Atlas rejected TLS handshakes (`SSL alert number 80`) because the local public IP had rotated overnight. Paused without altering SSL settings or touching `.env`, requested an IP whitelist refresh in MongoDB Atlas Network Access, and resumed once the current IP was `Active`.
 - **`BSON.ObjectId` detection in `enrichSingleTask` + single-session sequential transaction operations:** On the first live `taskManagement.test.js` run against Atlas, `POST /api/projects/:projectId/tasks` (`createTask`) returned `500` while `PATCH /api/tasks/:taskId` (`updateTask`) passed `100%`. Capturing the stack trace revealed that `createTask` returned `createdDoc._id` (a `mongoose.Types.ObjectId`) to `enrichSingleTask(taskOrId)`, where `typeof taskOrId === "object" && taskOrId._id` evaluated truthy because BSON `ObjectId` instances expose an internal `._id` `Uint8Array(12)` property—causing `enrichTasks` to treat the raw `ObjectId` as a `Task` document (`doc.project === undefined` → `BSONError`). Updated `enrichSingleTask` to check `!(taskOrId instanceof mongoose.Types.ObjectId) && taskOrId.taskKey !== undefined`, returned `String(createdDoc._id)` from `createTask`, ensured all reads/writes sharing a MongoDB `ClientSession` inside `runWithTransaction` execute sequentially (using `new Model(...).save({ session })` and `TaskEvent.insertMany(..., { session, ordered: true })`), and re-verified all `23/23` backend tests passing cleanly.
+
+## 14. Phase 11 handover from Antigravity to Codex
+
+### Prompt
+
+The user supplied “TaskFlow — Project Handover from Antigravity to Codex.” It asked Codex to “Resume Phase 11 only,” “Use the existing 48-scenario Phase 11 test suite as the baseline,” “Do not assume the cause of the latest backend failure. Investigate actual output,” and “Do not invent AI prompts, mistakes, decisions, implementation times or test results.” The handover required sequential testing against `taskflow_test`, five documentation updates and read-only Git review. The original Phase 11 Antigravity prompt was unavailable during this takeover.
+
+### What carried over
+
+Antigravity had implemented the task list, per-task bulk reports, and CSV export with the frontend alias. The handover attributed the interruption to the Antigravity usage quota. Codex recovered all six listed files at `fae37b1` and retained the existing Git history and database safeguards. The earlier implementation time could not be recovered.
+
+### What the review corrected
+
+- A batch-endpoint status update used only pre-batch blocker data. A blocker reopened or added after that read could escape validation. Codex updated the completion path to read current blockers in the transaction, retaining the order-independent rule for blockers selected in the same batch.
+- Hexadecimal ObjectIds were compared as case-sensitive strings before deduplication and project filtering. Canonical casing now makes equivalent IDs match consistently.
+- The inherited transaction helper could fall back to standalone writes. Bulk now requires transaction support so an audit write failure can roll back the task mutation. The existing helper default remains available to earlier endpoints.
+- CSV escaping now covers leading line feeds and formula markers after Unicode whitespace as well as common full-width formula markers.
+- The initial Codex test command reported a DNS refusal in the restricted environment. With network access, DNS resolved and the backend reported Atlas TLS alert 80. This stopped integration setup on the early runs. The user confirmed the Atlas Network Access entry was Active, and the final run passed all 29 backend tests. The focused CSV check and frontend regression, lint and build also passed. The full counts and timings are in `docs/plan.md`.
