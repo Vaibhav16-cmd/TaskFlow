@@ -354,5 +354,12 @@ test('maps flat dashboard and alert payloads, badge count, timeline events and c
   const events = await taskService.getTaskEvents(task._id, member)
   assert.deepEqual(events, [event])
   assert.equal(formatTaskEventDescription(events[0]), 'Member commented')
+  const fixtureCreation = {
+    eventType: 'task_created',
+    actorDetails: { name: 'Member' },
+    metadata: { source: 'demo_seed_fixture' },
+  }
+  assert.equal(formatTaskEventDescription(fixtureCreation), 'Member is the recorded creator in the demo fixture.')
+  assert.equal(formatTaskEventDescription({ ...fixtureCreation, metadata: null }), 'Member created this task in Backlog.')
   assert.deepEqual(await taskService.addTaskComment(task._id, ' Fixture comment ', member), { event, task })
 })

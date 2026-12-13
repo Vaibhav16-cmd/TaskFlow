@@ -299,8 +299,9 @@ describe('Phase 12 dashboard and persistent overdue alerts on MongoDB', {
   })
 
   it('preserves dismissals for no-op dates and invalidates them on single and bulk changes', async () => {
+    await api('post', '/alerts/' + String(ids.joint).toUpperCase() + '/dismiss').expect(200)
     const initially = await jointTask()
-    await changeDue('2025-09-08')
+    await changeDue('2025-09-08T14:00:00-04:00')
     const noOp = await jointTask()
     assert.equal(noOp.dueDateRevision, initially.dueDateRevision)
     assert.deepEqual(noOp.alertDismissals, initially.alertDismissals)
@@ -319,7 +320,7 @@ describe('Phase 12 dashboard and persistent overdue alerts on MongoDB', {
     assert.equal(includesJoint((await alerts()).activeAlerts), true)
     await dismiss('joint').expect(200)
     const bulkNoOp = await api('post', '/tasks/bulk')
-      .send({ taskIds: [String(ids.joint)], action: 'dueDate', dueDate: '2025-09-08' }).expect(200)
+      .send({ taskIds: [String(ids.joint).toUpperCase()], action: 'dueDate', dueDate: '2025-09-08T20:00:00+02:00' }).expect(200)
     assert.equal(bulkNoOp.body.results[0].code, 'NO_OP_DUE_DATE')
     assert.equal((await jointTask()).dueDateRevision, afterBulk.dueDateRevision)
     assert.equal(includesJoint((await alerts()).dismissedAlerts), true)

@@ -409,7 +409,16 @@ describe(
       assert.equal(seedPayload.users.length, 6)
       assert.equal(seedPayload.projects.length, 4)
       assert.equal(seedPayload.tasks.length, 15)
-      assert.equal(seedPayload.taskEvents.length, 15)
+      assert.equal(seedPayload.taskEvents.length, 28)
+      for (const task of seedPayload.tasks) {
+        const creation = seedPayload.taskEvents.filter(
+          (event) => event.task === task._id && event.eventType === TASK_EVENT_TYPES.TASK_CREATED,
+        )
+        assert.equal(creation.length, 1, task.taskKey)
+        assert.equal(creation[0].actor, task.createdBy)
+        assert.equal(creation[0].newValue, task.title)
+        assert.equal(creation[0].createdAt.getTime(), task.createdAt.getTime())
+      }
 
       for (const u of seedPayload.users) {
         const doc = new User(u)
@@ -494,7 +503,7 @@ describe(
         assert.equal(firstSeed.users.inserted, 6)
         assert.equal(firstSeed.projects.inserted, 4)
         assert.equal(firstSeed.tasks.inserted, 15)
-        assert.equal(firstSeed.taskEvents.inserted, 15)
+        assert.equal(firstSeed.taskEvents.inserted, 28)
 
         // 2. Second seed run is non-destructive and skips all existing records
         const secondSeed = await seedDemoDatabase()
@@ -505,7 +514,21 @@ describe(
         assert.equal(secondSeed.tasks.inserted, 0)
         assert.equal(secondSeed.tasks.skipped, 15)
         assert.equal(secondSeed.taskEvents.inserted, 0)
-        assert.equal(secondSeed.taskEvents.skipped, 15)
+        assert.equal(secondSeed.taskEvents.skipped, 28)
+        const seededCreationEvents = await TaskEvent.find({
+          task: { $in: Object.values(SEED_TASK_IDS) }, eventType: TASK_EVENT_TYPES.TASK_CREATED,
+        }).lean()
+        assert.equal(seededCreationEvents.length, 15)
+        assert.equal(new Set(seededCreationEvents.map(({ task }) => String(task))).size, 15)
+
+        // An ordinary reseed must not retrofit newly added fixture history.
+        const missingFixtureEvent = seededCreationEvents.find(({ task }) => String(task) === SEED_TASK_IDS.FINX_5)
+        assert.equal(missingFixtureEvent.metadata.source, 'demo_seed_fixture')
+        assertConnectedToIsolatedTestDb()
+        await TaskEvent.collection.deleteOne({ _id: missingFixtureEvent._id, task: missingFixtureEvent.task })
+        const existingInstallation = await seedDemoDatabase()
+        assert.equal(existingInstallation.taskEvents.inserted, 0)
+        assert.equal(await TaskEvent.exists({ _id: missingFixtureEvent._id }), null)
 
         // 3. Verify required database indexes are present and preserved on taskflow_test
         const liveTaskIndexes = await Task.collection.indexes()

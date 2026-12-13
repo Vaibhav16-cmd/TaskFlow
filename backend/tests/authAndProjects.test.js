@@ -785,5 +785,70 @@ describe(
         assert.equal(hlthEventsAfter, hlthEventsBefore)
       },
     )
+
+    it('Phase 16C canonicalizes project, membership, assignment and discovery IDs', async () => {
+      assertConnectedToIsolatedTestDb()
+      const makeUser = async (index) => {
+        const id = new mongoose.Types.ObjectId('ab' + new mongoose.Types.ObjectId().toHexString().slice(2))
+        trackedExtraIds.users.push(String(id))
+        const fixture = await User.findById(SEED_USER_IDS.PRIYA_MEMBER).select('+passwordHash')
+        await User.create({
+          _id: id, name: `Phase 16C Fixture ${index}`, role: ROLES.MEMBER,
+          email: `phase16c-${id}@example.test`, passwordHash: fixture.passwordHash,
+        })
+        return String(id)
+      }
+      const owner = await makeUser(1)
+      const other = await makeUser(2)
+      const login = await request(app).post('/api/auth/login')
+        .send({ email: 'manager@taskflow.demo', password: 'DemoManager!26' }).expect(200)
+      const auth = (req) => req.set('Authorization', `Bearer ${login.body.token}`)
+      const postProject = (body) => auth(request(app).post('/api/projects')).send(body)
+      const created = await postProject({
+        key: 'P16C', name: 'Case fixture', description: 'Isolated only',
+        owner: owner.toUpperCase(), members: [owner, owner.toUpperCase(), SEED_USER_IDS.AARAV_MANAGER],
+      }).expect(201)
+      const projectId = created.body.project._id
+      trackedExtraIds.projects.push(projectId)
+      assert.equal(created.body.project.owner, owner)
+      assert.equal(created.body.project.members.filter((id) => id === owner).length, 1)
+      const projectPath = `/api/projects/${projectId.toUpperCase()}`
+      const add = (id) => auth(request(app).post(projectPath + '/members')).send({ userId: id })
+      const remove = (id) => auth(request(app).delete(projectPath + '/members/' + id))
+      const ownerGuard = await remove(owner.toUpperCase()).expect(400)
+      assert.equal(ownerGuard.body.error.code, 'CANNOT_REMOVE_OWNER')
+      await add(other.toUpperCase()).expect(200)
+      const duplicate = await add(other).expect(409)
+      assert.equal(duplicate.body.error.code, 'DUPLICATE_MEMBER')
+      const malformed = await add('z'.repeat(24)).expect(400)
+      assert.equal(malformed.body.error.code, 'INVALID_IDENTIFIER')
+      const transferred = await auth(request(app).patch(projectPath))
+        .send({ owner: other.toUpperCase() }).expect(200)
+      assert.equal(transferred.body.project.owner, other)
+      assert.equal(transferred.body.project.members.filter((id) => id === other).length, 1)
+
+      const task = await auth(request(app).post(projectPath + '/tasks')).send({
+        title: 'Case fixture task', projectId: projectId.toUpperCase(), assignees: [owner.toUpperCase()],
+      }).expect(201)
+      const taskId = task.body.task._id
+      trackedExtraIds.tasks.push(taskId)
+      assert.deepEqual(task.body.task.assignees, [owner])
+
+      const taskPath = `/api/tasks/${taskId.toUpperCase()}`
+      const duplicateAssignees = await auth(request(app).patch(taskPath))
+        .send({ assignees: [owner, owner.toUpperCase()] }).expect(400)
+      assert.equal(duplicateAssignees.body.error.code, 'DUPLICATE_ASSIGNEES')
+      await auth(request(app).patch(taskPath)).send({ assignees: [owner.toUpperCase()] }).expect(200)
+      const added = await auth(request(app).post(taskPath + '/assignees'))
+        .send({ userIds: [other.toUpperCase()] }).expect(200)
+      assert.deepEqual(new Set(added.body.task.assignees), new Set([owner, other]))
+      const query = await auth(request(app).get('/api/tasks'))
+        .query({ project: projectId.toUpperCase(), assignee: owner.toUpperCase() }).expect(200)
+      assert.deepEqual(query.body.tasks.map(({ _id }) => _id), [taskId])
+      await remove(owner.toUpperCase()).expect(200)
+      const stored = await Task.findById(taskId).lean()
+      assert.deepEqual(stored.assignees.map(String), [other])
+      assert.ok(await TaskEvent.exists({ task: taskId, eventType: TASK_EVENT_TYPES.UNASSIGNED, oldValue: owner }))
+    })
   },
 )

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { connectDatabase, disconnectDatabase } from '../config/db.js'
 import { loadEnvConfig } from '../config/env.js'
 import { Project, Task, TaskEvent, User } from '../models/index.js'
+import { runWithTransaction } from '../services/taskService.js'
 import { buildDemoSeedPayload } from './demoSeedData.js'
 
 /**
@@ -18,8 +19,6 @@ export async function seedDemoDatabase(options = {}) {
   const summary = {
     users: { inserted: 0, skipped: 0 },
     projects: { inserted: 0, skipped: 0 },
-    tasks: { inserted: 0, skipped: 0 },
-    taskEvents: { inserted: 0, skipped: 0 },
   }
 
   // Ensure schema indexes are created before inserting records
@@ -54,29 +53,50 @@ export async function seedDemoDatabase(options = {}) {
     }
   }
 
-  for (const taskData of payload.tasks) {
-    const existing = await Task.findOne({
-      $or: [{ _id: taskData._id }, { taskKey: taskData.taskKey }],
-    }).lean()
-    if (existing) {
-      summary.tasks.skipped += 1
-    } else {
-      await Task.create(taskData)
-      summary.tasks.inserted += 1
-    }
-  }
+  const taskSummary = await runWithTransaction(async (session) => {
+    const sessionOptions = session ? { session } : {}
+    const tasks = { inserted: 0, skipped: 0 }
+    const taskEvents = { inserted: 0, skipped: 0 }
+    const canonicalTasks = new Set()
+    const insertedTasks = new Set()
 
-  for (const eventData of payload.taskEvents) {
-    const existing = await TaskEvent.findById(eventData._id).lean()
-    if (existing) {
-      summary.taskEvents.skipped += 1
-    } else {
-      await TaskEvent.create(eventData)
-      summary.taskEvents.inserted += 1
+    for (const taskData of payload.tasks) {
+      const existing = await Task.findOne({
+        $or: [{ _id: taskData._id }, { taskKey: taskData.taskKey }],
+      }).select('_id').session(session).lean()
+      if (existing) {
+        tasks.skipped += 1
+        if (String(existing._id) === taskData._id) canonicalTasks.add(taskData._id)
+      } else {
+        await Task.create([taskData], sessionOptions)
+        tasks.inserted += 1
+        canonicalTasks.add(taskData._id)
+        insertedTasks.add(taskData._id)
+      }
     }
-  }
 
-  return summary
+    for (const eventData of payload.taskEvents) {
+      const isSupplementalCreation = eventData.metadata?.source === 'demo_seed_fixture'
+      if (
+        !canonicalTasks.has(eventData.task) ||
+        (isSupplementalCreation && !insertedTasks.has(eventData.task))
+      ) {
+        taskEvents.skipped += 1
+        continue
+      }
+      const existing = await TaskEvent.exists({ _id: eventData._id }).session(session)
+      if (existing) {
+        taskEvents.skipped += 1
+      } else {
+        await TaskEvent.create([eventData], sessionOptions)
+        taskEvents.inserted += 1
+      }
+    }
+
+    return { tasks, taskEvents }
+  })
+
+  return { ...summary, ...taskSummary }
 }
 
 async function runCliSeed() {

@@ -1,4 +1,4 @@
-import mongoose from 'mongoose'
+import { normalizeObjectId } from '../utils/objectId.js'
 import AppError from '../utils/AppError.js'
 
 export function rejectQueryParams(req, _res, next) {
@@ -18,8 +18,9 @@ export function rejectQueryParams(req, _res, next) {
 export function validateObjectIdParams(...paramNames) {
   return function checkObjectIdParams(req, _res, next) {
     for (const paramName of paramNames) {
-      const value = req.params?.[paramName]
-      if (!value || !mongoose.Types.ObjectId.isValid(value)) {
+      const rawValue = req.params?.[paramName]
+      const value = rawValue?.length === 24 ? normalizeObjectId(rawValue) : null
+      if (!value) {
         return next(
           new AppError(
             `Invalid identifier provided for parameter "${paramName}".`,
@@ -28,6 +29,7 @@ export function validateObjectIdParams(...paramNames) {
           ),
         )
       }
+      req.params[paramName] = value
     }
     return next()
   }

@@ -892,9 +892,9 @@ describe(
           (r) => r.taskId === SEED_TASK_IDS.RETL_1,
         )
         assert.equal(unauthorizedItem.success, false)
-        assert.equal(unauthorizedItem.code, 'FORBIDDEN')
-        assert.equal(unauthorizedItem.taskKey, 'Restricted')
-        assert.equal(unauthorizedItem.title, 'Restricted task')
+        assert.equal(unauthorizedItem.code, 'TASK_NOT_FOUND')
+        assert.equal(unauthorizedItem.taskKey, 'Unavailable')
+        assert.equal(unauthorizedItem.title, 'Unavailable task')
         const serializedAuthBody = JSON.stringify(priyaMixedAuth.body)
         assert.ok(!serializedAuthBody.includes('RETL-1'))
         assert.ok(
@@ -1272,5 +1272,38 @@ describe(
         assert.equal(emptyCsv.text, expectedHeader)
       },
     )
+
+    it('Phase 16C uses identical unavailable results for each bulk action and preserves partial success', async () => {
+      assertConnectedToIsolatedTestDb()
+      const missing = new mongoose.Types.ObjectId().toHexString()
+      const restricted = SEED_TASK_IDS.RETL_1
+      const auth = (req) => req.set('Authorization', `Bearer ${priyaToken}`)
+      const created = await auth(request(app).post(`/api/projects/${SEED_PROJECT_IDS.FINX_ACTIVE}/tasks`))
+        .send({ title: 'Phase 16C bulk fixture' }).expect(201)
+      const authorized = created.body.task._id
+      assert.notEqual(authorized.toUpperCase(), authorized)
+      const oldEventCount = await TaskEvent.countDocuments({ task: restricted })
+      for (const change of [
+        { action: 'status', status: TASK_STATUSES.IN_PROGRESS },
+        { action: 'assignees', mode: 'add', userIds: [SEED_USER_IDS.PRIYA_MEMBER] },
+        { action: 'dueDate', dueDate: '2024-02-29T18:00:00Z' },
+      ]) {
+        const response = await auth(request(app).post('/api/tasks/bulk'))
+          .send({ ...change, taskIds: [authorized, authorized.toUpperCase(), restricted, missing] }).expect(200)
+        assert.deepEqual(response.body.summary, {
+          action: change.action, totalRequested: 3, succeededCount: 1, failedCount: 2,
+        })
+        const [updated, hidden, absent] = response.body.results
+        assert.equal(updated.success, true)
+        assert.equal(updated.taskId, authorized)
+        assert.equal(hidden.code, 'TASK_NOT_FOUND')
+        assert.deepEqual({ ...hidden, taskId: missing }, absent)
+      }
+      const invalid = await auth(request(app).post('/api/tasks/bulk')).send({
+        taskIds: [authorized], action: 'dueDate', dueDate: '2026-02-30T18:00:00+00:00',
+      }).expect(400)
+      assert.equal(invalid.body.error.code, 'INVALID_DUE_DATE')
+      assert.equal(await TaskEvent.countDocuments({ task: restricted }), oldEventCount)
+    })
   },
 )

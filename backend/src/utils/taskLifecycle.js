@@ -1,4 +1,4 @@
-import mongoose from 'mongoose'
+import { normalizeObjectId } from './objectId.js'
 import {
   BLOCKED_ORIGIN_STATUSES,
   TASK_PRIORITY_LIST,
@@ -222,34 +222,21 @@ export function normalizeTaskDueDate(rawDueDate) {
     return { valid: true, date: null, iso: null }
   }
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const parsed = new Date(`${trimmed}T18:00:00.000Z`)
-    if (
-      Number.isNaN(parsed.getTime()) ||
-      parsed.toISOString().slice(0, 10) !== trimmed
-    ) {
-      return {
-        valid: false,
-        code: 'INVALID_DUE_DATE',
-        reason: 'Enter a valid calendar due date.',
-      }
-    }
-    return { valid: true, date: parsed, iso: parsed.toISOString() }
-  }
-
-  const isoPrefixMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})T/)
-  const parsed = new Date(trimmed)
-  if (Number.isNaN(parsed.getTime())) {
+  const format = /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?$/i
+  const match = format.exec(trimmed)
+  if (!match) {
     return {
       valid: false,
       code: 'INVALID_DUE_DATE',
-      reason: 'Enter a valid due date.',
+      reason: 'Due date must be an ISO timestamp with a timezone, YYYY-MM-DD, or null.',
     }
   }
+
+  const calendarDate = match[1]
+  const dateOnly = new Date(`${calendarDate}T18:00:00.000Z`)
   if (
-    isoPrefixMatch &&
-    !trimmed.endsWith('Z') === false &&
-    parsed.toISOString().slice(0, 10) !== isoPrefixMatch[1]
+    Number.isNaN(dateOnly.getTime()) ||
+    dateOnly.toISOString().slice(0, 10) !== calendarDate
   ) {
     return {
       valid: false,
@@ -258,6 +245,10 @@ export function normalizeTaskDueDate(rawDueDate) {
     }
   }
 
+  const parsed = trimmed === calendarDate ? dateOnly : new Date(trimmed)
+  if (Number.isNaN(parsed.getTime())) {
+    return { valid: false, code: 'INVALID_DUE_DATE', reason: 'Enter a valid due date.' }
+  }
   return { valid: true, date: parsed, iso: parsed.toISOString() }
 }
 
@@ -279,8 +270,8 @@ export function validateTaskAssignees({
 
   const normalizedIds = []
   for (const rawId of assigneeIds) {
-    const str = typeof rawId === 'string' ? rawId.trim() : ''
-    if (!str || !mongoose.Types.ObjectId.isValid(str)) {
+    const str = typeof rawId === 'string' ? normalizeObjectId(rawId) : null
+    if (!str) {
       return {
         valid: false,
         code: 'INVALID_IDENTIFIER',
@@ -353,8 +344,8 @@ export function validateTaskDependencies({
 
   const normalizedIds = []
   for (const rawId of blockerIds) {
-    const str = typeof rawId === 'string' ? rawId.trim() : ''
-    if (!str || !mongoose.Types.ObjectId.isValid(str)) {
+    const str = typeof rawId === 'string' ? normalizeObjectId(rawId) : null
+    if (!str) {
       return {
         valid: false,
         code: 'INVALID_IDENTIFIER',
@@ -373,7 +364,7 @@ export function validateTaskDependencies({
     }
   }
 
-  const selfIdStr = taskId ? String(taskId) : null
+  const selfIdStr = normalizeObjectId(taskId)
   if (selfIdStr && uniqueSet.has(selfIdStr)) {
     return {
       valid: false,

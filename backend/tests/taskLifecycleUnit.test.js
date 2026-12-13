@@ -169,6 +169,27 @@ describe(
       assert.equal(reopen.nextFields.completedAt, null)
     })
 
+    it('Phase 16C accepts documented due-date formats and rejects invalid calendars and types', () => {
+      for (const [input, expected] of [
+        ['2024-02-29', '2024-02-29T18:00:00.000Z'],
+        ['2024-02-29T12:30:00.125Z', '2024-02-29T12:30:00.125Z'],
+        ['2024-03-01T00:15:00+02:00', '2024-02-29T22:15:00.000Z'],
+        ['2024-02-29T13:00-0500', '2024-02-29T18:00:00.000Z'],
+        [null, null],
+        ['  ', null],
+      ]) {
+        assert.equal(normalizeTaskDueDate(input).iso, expected, String(input))
+      }
+      for (const input of [
+        '2026-02-29', '2026-02-30T18:00:00+00:00', '2026-02-30T18:00:00Z',
+        '1900-02-29T12:00:00-0500', '2024-04-31T00:00:00+02:00',
+        '02/28/2026', '2024-02-29T18:00:00', '2024-02-29T18:00:00+24:00',
+        false, 0, {}, [], new Date(0),
+      ]) {
+        assert.equal(normalizeTaskDueDate(input).code, 'INVALID_DUE_DATE', String(input))
+      }
+    })
+
     it('3. validates priority, due date normalization (including calendar rollover rejection), assignees, and dependencies', () => {
       assert.equal(isValidTaskPriority(TASK_PRIORITIES.URGENT), true)
       assert.equal(isValidTaskPriority('critical'), false)

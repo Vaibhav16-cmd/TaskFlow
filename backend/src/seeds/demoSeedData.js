@@ -770,5 +770,26 @@ export async function buildDemoSeedPayload(referenceDate = new Date()) {
     },
   ]
 
+  const tasksWithCreation = new Set(
+    taskEvents
+      .filter(({ eventType }) => eventType === TASK_EVENT_TYPES.TASK_CREATED)
+      .map(({ task }) => task),
+  )
+  for (const task of tasks) {
+    if (tasksWithCreation.has(task._id)) continue
+    taskEvents.push({
+      _id: `675700000000000000006${task._id.slice(-3)}`,
+      task: task._id,
+      actor: task.createdBy,
+      eventType: TASK_EVENT_TYPES.TASK_CREATED,
+      field: null,
+      oldValue: null,
+      newValue: task.title,
+      commentBody: null,
+      metadata: { taskKey: task.taskKey, source: 'demo_seed_fixture' },
+      createdAt: task.createdAt,
+    })
+  }
+
   return { users, projects, tasks, taskEvents }
 }

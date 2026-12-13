@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { normalizeObjectId } from '../utils/objectId.js'
 import {
   PROJECT_KEY_REGEX,
   ROLES,
@@ -68,8 +69,8 @@ function assertAllowedFields(payload, allowedSet) {
 }
 
 function assertValidObjectId(id, label = 'identifier') {
-  const clean = String(id || '').trim()
-  if (!clean || !mongoose.Types.ObjectId.isValid(clean)) {
+  const clean = normalizeObjectId(id)
+  if (!clean) {
     throw new AppError(
       `Invalid ${label} format.`,
       400,

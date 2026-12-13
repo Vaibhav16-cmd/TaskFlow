@@ -1148,5 +1148,70 @@ describe(
         )
       },
     )
+
+    it('Phase 16C scopes dependency validation for both roles on create, edit and add', async () => {
+      assertConnectedToIsolatedTestDb()
+      const missing = new mongoose.Types.ObjectId().toHexString()
+      const restricted = SEED_TASK_IDS.RETL_1
+      const accessibleForeign = SEED_TASK_IDS.HLTH_1
+      const source = SEED_TASK_IDS.FINX_5
+      const handlers = [
+        (id) => request(app).post(`/api/projects/${SEED_PROJECT_IDS.FINX_ACTIVE}/tasks`)
+          .send({ title: 'Dependency validation fixture', blockedBy: [id] }),
+        (id) => request(app).patch(`/api/tasks/${source}`).send({ blockedBy: [id] }),
+        (id) => request(app).post(`/api/tasks/${source}/dependencies`).send({ blockerTaskId: id }),
+      ]
+      const initialEvents = await TaskEvent.countDocuments({ task: source })
+      for (const [token, visibleForeign] of [[priyaToken, accessibleForeign], [managerToken, restricted]]) {
+        for (const submit of handlers) {
+          const send = (id) => submit(id).set('Authorization', `Bearer ${token}`).expect(400)
+          const absent = await send(missing)
+          assert.equal(absent.body.error.code, 'DEPENDENCY_NOT_FOUND')
+          const visible = await send(visibleForeign)
+          assert.equal(visible.body.error.code, 'CROSS_PROJECT_DEPENDENCY')
+          if (token === priyaToken) {
+            const hidden = await send(restricted)
+            assert.deepEqual(hidden.body, absent.body)
+          }
+        }
+      }
+      assert.equal(await Task.exists({ title: 'Dependency validation fixture' }), null)
+      assert.equal(await TaskEvent.countDocuments({ task: source }), initialEvents)
+    })
+
+    it('Phase 16C handles mixed-case task IDs, validates dates, and keeps creation history', async () => {
+      assertConnectedToIsolatedTestDb()
+      const project = SEED_PROJECT_IDS.FINX_ACTIVE
+      const auth = (req) => req.set('Authorization', `Bearer ${managerToken}`)
+      const create = (fields) => auth(request(app).post(`/api/projects/${project}/tasks`))
+        .send(fields)
+      const blocker = await create({ title: 'Phase 16C casing blocker' }).expect(201)
+      const blockerId = blocker.body.task._id
+      const mixed = blockerId.replace(/[a-f]/g, (letter, offset) => offset % 2 ? letter : letter.toUpperCase())
+      const caseVariant = mixed === blockerId ? blockerId.toUpperCase() : mixed
+      assert.notEqual(caseVariant, blockerId)
+      const date = '2024-02-29T14:00:00-04:00'
+      const invalid = '2026-02-30T18:00:00+00:00'
+      const rejectedCreate = await create({ title: 'Reject invalid calendar', dueDate: invalid }).expect(400)
+      assert.equal(rejectedCreate.body.error.code, 'INVALID_DUE_DATE')
+      const created = await create({ title: 'Phase 16C case fixture', blockedBy: [caseVariant], dueDate: date }).expect(201)
+      const id = created.body.task._id
+      assert.deepEqual(created.body.task.blockedBy, [blockerId])
+      assert.equal(created.body.task.dueDate, '2024-02-29T18:00:00.000Z')
+      const taskReq = () => auth(request(app).patch(`/api/tasks/${id.toUpperCase()}`))
+      const invalidEdit = await taskReq().send({ dueDate: invalid }).expect(400)
+      assert.equal(invalidEdit.body.error.code, 'INVALID_DUE_DATE')
+      const duplicate = await taskReq().send({ blockedBy: [blockerId, caseVariant] }).expect(400)
+      assert.equal(duplicate.body.error.code, 'DUPLICATE_DEPENDENCIES')
+      const malformed = await taskReq().send({ blockedBy: ['z'.repeat(24)] }).expect(400)
+      assert.equal(malformed.body.error.code, 'INVALID_IDENTIFIER')
+      const self = await taskReq().send({ blockedBy: [id.toUpperCase()] }).expect(400)
+      assert.equal(self.body.error.code, 'SELF_DEPENDENCY')
+      await auth(request(app).delete(`/api/tasks/${id.toUpperCase()}/dependencies/${caseVariant}`)).expect(200)
+      await auth(request(app).post(`/api/tasks/${id.toUpperCase()}/dependencies`))
+        .send({ blockerTaskId: caseVariant }).expect(200)
+      const activity = await auth(request(app).get(`/api/tasks/${id.toUpperCase()}/activity`)).expect(200)
+      assert.equal(activity.body.events.filter(({ eventType }) => eventType === TASK_EVENT_TYPES.TASK_CREATED).length, 1)
+    })
   },
 )

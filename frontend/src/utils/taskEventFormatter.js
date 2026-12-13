@@ -34,6 +34,9 @@ export function formatTaskEventDescription(event) {
 
   switch (event?.eventType) {
     case 'task_created':
+      if (event.metadata?.source === 'demo_seed_fixture') {
+        return `${actorName} is the recorded creator in the demo fixture.`
+      }
       return `${actorName} created this task in Backlog.`
 
     case 'task_deleted':

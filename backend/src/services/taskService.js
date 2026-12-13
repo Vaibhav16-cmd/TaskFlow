@@ -14,6 +14,7 @@ import {
 import { Project, Task, TaskEvent, User } from '../models/index.js'
 import AppError from '../utils/AppError.js'
 import { generateTasksCsv } from '../utils/csvExport.js'
+import { normalizeObjectId } from '../utils/objectId.js'
 import {
   getTaskTransitionOptions,
   getUnfinishedBlockers,
@@ -113,15 +114,15 @@ function assertPlainObject(payload, label = 'Request body') {
 }
 
 function assertValidObjectId(id, label = 'identifier') {
-  const clean = typeof id === 'string' ? id.trim() : String(id || '').trim()
-  if (!clean || !mongoose.Types.ObjectId.isValid(clean)) {
+  const clean = normalizeObjectId(id)
+  if (!clean) {
     throw new AppError(
       `Invalid ${label} format.`,
       400,
       'INVALID_IDENTIFIER',
     )
   }
-  return clean.toLowerCase()
+  return clean
 }
 
 function assertAllowedFields(payload, allowedSet) {
@@ -531,8 +532,8 @@ async function fetchUsersByIdMap(rawIds = [], session = null) {
   const validObjIds = Array.from(
     new Set(
       rawIds
-        .map((id) => (typeof id === 'string' ? id.trim() : ''))
-        .filter((id) => mongoose.Types.ObjectId.isValid(id)),
+        .map(normalizeObjectId)
+        .filter(Boolean),
     ),
   ).map((id) => new mongoose.Types.ObjectId(id))
 
@@ -547,24 +548,37 @@ async function fetchUsersByIdMap(rawIds = [], session = null) {
   return new Map(docs.map((u) => [String(u._id), u]))
 }
 
-async function fetchTasksByIdMap(rawIds = [], session = null) {
+async function fetchTasksByIdMap(rawIds = [], session = null, scope = {}) {
   const validObjIds = Array.from(
     new Set(
       rawIds
-        .map((id) => (typeof id === 'string' ? id.trim() : ''))
-        .filter((id) => mongoose.Types.ObjectId.isValid(id)),
+        .map(normalizeObjectId)
+        .filter(Boolean),
     ),
   ).map((id) => new mongoose.Types.ObjectId(id))
 
   if (validObjIds.length === 0) return new Map()
 
-  const query = Task.find({ _id: { $in: validObjIds } })
+  const query = Task.find({ _id: { $in: validObjIds }, ...scope })
     .select('_id project taskKey title status blockedBy isDeleted')
     .lean()
   if (session) query.session(session)
   const docs = await query
 
   return new Map(docs.map((t) => [String(t._id), t]))
+}
+
+// Restrict caller-supplied references before dependency validation can report task details.
+async function fetchVisibleBlockers(rawIds, actor, session) {
+  if (!rawIds.some((id) => typeof id === 'string' && normalizeObjectId(id))) {
+    return new Map()
+  }
+  if (actor.role === ROLES.MANAGER) return fetchTasksByIdMap(rawIds, session)
+
+  const projectsQuery = Project.distinct('_id', { members: actor._id })
+  if (session) projectsQuery.session(session)
+  const projectIds = await projectsQuery
+  return fetchTasksByIdMap(rawIds, session, { project: { $in: projectIds } })
 }
 
 /**
@@ -671,7 +685,7 @@ export async function createTask(projectId, payload, actor, options = {}) {
   // If payload echoes project/projectId (from frontend TaskFormModal), ensure it matches URL :projectId
   if (
     payload.project !== undefined &&
-    String(payload.project).trim() !== cleanProjectId
+    normalizeObjectId(payload.project) !== cleanProjectId
   ) {
     throw new AppError(
       'Body project identifier does not match URL projectId.',
@@ -681,7 +695,7 @@ export async function createTask(projectId, payload, actor, options = {}) {
   }
   if (
     payload.projectId !== undefined &&
-    String(payload.projectId).trim() !== cleanProjectId
+    normalizeObjectId(payload.projectId) !== cleanProjectId
   ) {
     throw new AppError(
       'Body projectId does not match URL projectId.',
@@ -781,7 +795,7 @@ export async function createTask(projectId, payload, actor, options = {}) {
 
     // MongoDB ClientSession requires sequential operations within a single transaction
     const userDocsById = await fetchUsersByIdMap(rawAssignees, session)
-    const blockerDocsById = await fetchTasksByIdMap(rawBlockedBy, session)
+    const blockerDocsById = await fetchVisibleBlockers(rawBlockedBy, actor, session)
 
     const assigneeValidation = validateTaskAssignees({
       assigneeIds: rawAssignees,
@@ -1063,7 +1077,7 @@ export async function updateTask(taskId, payload, actor, options = {}) {
         ...payload.blockedBy,
         ...currentBlockerIds,
       ]
-      blockerLookupMap = await fetchTasksByIdMap(combinedIdsForLookup, session)
+      blockerLookupMap = await fetchVisibleBlockers(combinedIdsForLookup, actor, session)
       const depVal = validateTaskDependencies({
         taskId: task._id,
         taskKey: task.taskKey,
@@ -1558,7 +1572,7 @@ export async function addTaskDependency(taskId, payload, actor) {
     }
 
     const combinedIds = [...existingIds, cleanBlockerId]
-    const blockerDocsById = await fetchTasksByIdMap(combinedIds, session)
+    const blockerDocsById = await fetchVisibleBlockers(combinedIds, actor, session)
     const depVal = validateTaskDependencies({
       taskId: task._id,
       taskKey: task.taskKey,
@@ -1634,7 +1648,7 @@ export async function removeTaskDependency(taskId, blockerTaskId, actor) {
       )
     }
 
-    const blockerMap = await fetchTasksByIdMap([cleanBlockerId], session)
+    const blockerMap = await fetchVisibleBlockers([cleanBlockerId], actor, session)
     const now = new Date()
     task.blockedBy = task.blockedBy.filter(
       (id) => String(id) !== cleanBlockerId,
@@ -2523,7 +2537,14 @@ export async function bulkUpdateTasks(payload, actor, options = {}) {
         if (session) taskQuery.session(session)
         const task = await taskQuery
 
-        if (!task) {
+        let project = null
+        if (task) {
+          const projectQuery = Project.findById(task.project)
+          if (session) projectQuery.session(session)
+          project = await projectQuery
+        }
+
+        if (!canUserAccessProject(project, actor)) {
           return {
             taskId,
             taskKey: 'Unavailable',
@@ -2533,23 +2554,6 @@ export async function bulkUpdateTasks(payload, actor, options = {}) {
             message: null,
             reason:
               'Task does not exist or you do not have permission to modify it.',
-          }
-        }
-
-        const projectQuery = Project.findById(task.project)
-        if (session) projectQuery.session(session)
-        const project = await projectQuery
-
-        // Never expose unauthorized taskKey, title, or project details
-        if (!project || !canUserAccessProject(project, actor)) {
-          return {
-            taskId,
-            taskKey: 'Restricted',
-            title: 'Restricted task',
-            success: false,
-            code: 'FORBIDDEN',
-            message: null,
-            reason: 'You do not have permission to modify this task.',
           }
         }
 
