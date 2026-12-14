@@ -6463,3 +6463,204 @@ Stop after the production dry-run report and wait for my explicit approval befor
 ### What I got and reviewed
 
 The AI prepared a utility that audits only canonical demo tasks. It skips incomplete or ambiguous evidence and requires a confirmed database and reviewed plan digest to apply. The existing timeline wording identifies the recorded creator as part of the demo fixture. The hosted API audit found 13 missing creation records among 15 canonical tasks. After I confirmed the Atlas access entry was active, the direct dry run found 11 eligible tasks and skipped two archived tasks. It wrote nothing. The isolated regressions passed 47 backend and 44 frontend tests, and lint and the production build passed. I kept production apply for separate approval.
+
+## 24. Final interview submission checks
+
+<details>
+<summary>Read original prompt</summary>
+
+````text
+# Phase 16G — Finalize TaskFlow for Interview Submission
+
+Complete the final verification and submission preparation of my main TaskFlow project.
+
+
+
+Repository:\
+C:\Users\vaibh\OneDrive\Desktop\TaskFlow
+
+
+
+Current local commit: 512bfa5
+
+
+
+Current remote commit: 60d62a0
+
+
+
+The project is feature-complete. Do not introduce additional features, redesign the UI, refactor working business logic, or expand the assignment scope.
+
+## Task 1 — Complete Phase 16F
+
+The latest production dry run has successfully confirmed:
+
+- Database: taskflow
+- Canonical tasks: 15
+- Existing creation events: 2
+- Eligible repair records: 11
+- Archived tasks excluded: 2
+- Duplicate events: 0
+- Production writes: 0
+
+Reviewed plan digest:\
+93c40924a0fdc943dcbb79a0a966e7b26fdfa6c0019384bec89628777aab5b7e
+
+
+
+Verify that a recoverable production backup or export is available and that the demo fixtures are not being modified.
+
+
+
+Request my explicit approval before executing the production repair.
+
+
+
+After approval, use only the existing guarded repair utility and reviewed plan digest.
+
+
+
+Verify afterward:
+
+- Exactly 11 new creation events inserted.
+- All 13 active canonical demo tasks have creation history.
+- No duplicate creation events.
+- Two archived tasks remain untouched.
+- Existing events, tasks, projects and users remain unchanged.
+- A repeated dry run reports zero eligible records.
+- Reconstructed events display accurate fixture provenance.
+
+If any prerequisite fails, stop and report the blocker. Do not bypass safeguards.
+
+## Task 2 — Final mandatory requirements audit
+
+Verify all ten original assignment requirements:
+
+1. Authentication and role-based access control.
+2. Project management and archive/restore.
+3. Task management and dependencies.
+4. Strict task lifecycle.
+5. Multiple assignees and My Tasks.
+6. Search, filtering, sorting and pagination.
+7. Bulk operations and CSV export.
+8. Dashboard analytics.
+9. Immutable activity timeline and comments.
+10. Overdue alerts and persistent dismissal.
+
+Check these against the original assignment instructions.
+
+## Task 3 — Final regression verification
+
+Run the complete backend and frontend test suites.
+
+
+
+Expected baseline:
+
+- Backend: 47 tests.
+- Frontend mock: 32 tests.
+- Frontend API contract: 12 tests.
+- Total: 91 tests.
+
+Run frontend lint and production build.
+
+
+
+Report actual results, including failures, warnings, cancellations and skipped tests. Use only taskflow_test for automated database mutation tests.
+
+## Task 4 — Hosted application verification
+
+Frontend:\
+[https://task-flow-gamma-rouge.vercel.app/](https://task-flow-gamma-rouge.vercel.app/)
+
+
+
+Backend:\
+[https://taskflow-api-u6wf.onrender.com](https://taskflow-api-u6wf.onrender.com)
+
+
+
+Verify:
+
+- Backend readiness and database connectivity.
+- Manager and Member login.
+- Correct role-based permissions.
+- Dashboard data.
+- Projects and tasks.
+- Search and pagination.
+- CSV export.
+- Activity history, including FINX-5 and HLTH-4.
+- Overdue alerts.
+- Session persistence after refresh.
+- Nested route refresh.
+- Sign out.
+- Desktop and mobile responsiveness.
+- Browser console errors and failed network requests.
+
+Avoid unnecessary production data mutations.
+
+## Task 5 — Final documentation verification
+
+Review and update only where necessary:
+
+- SUBMISSION.md
+- docs/architecture.md
+- docs/schema.md
+- docs/plan.md
+- docs/decisions.md
+- docs/ai-prompts.md
+
+Ensure SUBMISSION.md contains all mandatory submission information, public links, demo credentials for both roles, accurate feature checklist, estimated development time of 15–20 hours, approved personal reflections, hosting limitations and actual verification results.
+
+
+
+Maintain natural student-authored documentation that accurately reflects my involvement, decisions, testing and development process.
+
+
+
+Preserve actual AI prompts and corrections. Do not fabricate prompts, personal contributions, development times or test results. Do not misrepresent AI assistance.
+
+## Task 6 — Final security and repository audit
+
+Verify:
+
+- No private credentials or secrets committed.
+- Environment files remain ignored.
+- Server-side authorization remains enforced.
+- No TLS bypasses.
+- No debug code or unnecessary temporary files.
+- No unfinished mandatory features.
+- No accidental changes outside the approved scope.
+- Git diff check passes.
+
+Git operations must remain read-only for Codex. I will manually stage, commit and push changes.
+
+## Task 7 — Final submission report
+
+Provide:
+
+1. Final project completion status.
+2. Ten-requirement verification matrix.
+3. Complete automated test results.
+4. Hosted application verification results.
+5. Production history repair outcome.
+6. Files changed.
+7. Known limitations.
+8. Security verification results.
+9. Exact manual Git commands.
+10. Final deployment verification steps.
+11. Final submission links.
+12. A clear READY FOR SUBMISSION or NOT READY FOR SUBMISSION verdict with reasons.
+
+Do not claim completion of anything that has not been verified.
+
+
+
+The objective is to finish TaskFlow, not continue developing unnecessary features.
+````
+
+</details>
+
+### What I reviewed
+
+I confirmed the demo fixtures were quiet and approved the repair after the encrypted local backup outside the repository was verified. The guarded utility appended 11 creation events. The comparison confirmed that the original events, tasks, projects and users were unchanged. FINX-5 and HLTH-4 now show one creation event with demo fixture provenance. The two archived fixtures stayed untouched. The final regression passed all 91 tests, along with lint and the production build.

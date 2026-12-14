@@ -19,7 +19,7 @@ Open the live app and use the demo accounts below. Start with the Dashboard and 
 
 The earlier hosted audit verified both demo logins and role-scoped reads. The Phase 16D link check reached the public repository and frontend and confirmed Render readiness with MongoDB connected. Mutation checks used disposable Atlas test data.
 
-Phase 16C is included in public `main` at `60d62a0`. The changes were redeployed and the owner verified Render, Vercel and backend health. Phase 16C passed **89 regression tests** (45 backend, 32 frontend mock, 12 frontend API contract) with zero failures, cancellations or skips. Lint and the production build passed. [Verification notes](docs/plan.md)
+The Phase 16C fixes are deployed. Final verification passed **91 regression tests** (47 backend, 32 frontend mock and 12 frontend API contract) with zero failures, cancellations or skips. Lint and the production build passed. The hosted checks covered both roles, API health and the repaired timeline. Database mutation tests used `taskflow_test`. [Verification notes](docs/plan.md)
 
 ## Demo credentials
 
@@ -49,12 +49,12 @@ Phase 16C is included in public `main` at `60d62a0`. The changes were redeployed
 | 6 | Server search, filters, sorting and pagination | Done | Browser verified combined filters, all three sorts, paging and counts. Hosted task reads returned role-scoped totals. `taskDiscoveryBulkCsv.test.js` covers query behavior. |
 | 7 | Partial-success bulk updates and filtered CSV | Done | Browser saw a mixed batch with an individual rejection reason and exported six filtered matches across two pages. `taskDiscoveryBulkCsv.test.js` checks updates, rollback and CSV output. |
 | 8 | Dashboard KPIs, status, workload and eight-week chart | Done | Browser verified KPI changes after writes. Hosted dashboard reads returned eight weeks for both roles. `dashboardAlerts.test.js` checks UTC boundaries and event counts. |
-| 9 | Immutable timeline and comments | Done locally | Browser saw task and assignment history and a comment survive refresh. `taskManagement.test.js` and `modelsAndSecurity.test.js` check append-only behavior through supported app paths and creation history for every task in a fresh MongoDB demo installation. Earlier hosted fixtures can still have incomplete history. |
+| 9 | Immutable timeline and comments | Done | The tests cover append-only events and comments. All 13 active canonical demo tasks now have creation history. FINX-5 and HLTH-4 show the recorded creator as demo fixture history. |
 | 10 | Overdue alerts, badge, dismissal and reappearance | Done | Browser checked personal dismissal, refresh, unchanged-date saves and reappearance after a new overdue date. Hosted alert lists returned for both roles. `dashboardAlerts.test.js` covers revision races. |
 
 ## Known limitations
 
-Older hosted demo fixtures can lack a creation entry. The Phase 16F hosted read found 13 canonical tasks without one, including FINX-5 and HLTH-4. Phase 16C completes creation history on fresh MongoDB seeds. Existing hosted history has not been repaired. CSV export is synchronous and the production build reports a large JavaScript chunk. The mandatory workflows are implemented. Drag-and-drop, graph-wide dependency cycle detection and email digests were optional and were left out.
+The two older archived demo tasks, LEGC-1 and LEGC-2, still lack creation events. The approved repair covered active canonical fixtures. CSV export is synchronous and the production build reports a large JavaScript chunk. The mandatory workflows are implemented. Drag-and-drop, graph-wide dependency cycle detection and email digests were optional and were left out.
 
 ## How much time did you actually spend?
 

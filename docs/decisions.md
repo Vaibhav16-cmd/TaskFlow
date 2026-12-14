@@ -78,4 +78,4 @@
 - **Chose** — Derive missing creation events in fresh seeds from the fixture's recorded actor, title and time, and label the supplemental entries as demo fixture data.
 - **Rejected** — Infer past status moves, or silently backfill earlier installations on reseed.
 - **Why** — Reviewers can distinguish fixture provenance from the history of operations performed through the app.
-- **Trade-off** — Earlier installations can retain gaps until a separately reviewed repair. The repair checks the persisted creator, title and timestamps against the fixture. Archived, deleted and ambiguous records remain excluded, and existing events are preserved. [Seed fixtures](../backend/src/seeds/demoSeedData.js)
+- **Trade-off** — I approved a separate repair for the active hosted fixtures after verifying a backup and a read-only plan. The repair matched the stored creator, title and timestamps against the fixture. The two archived tasks still lack creation events, and the existing events were preserved. [Seed fixtures](../backend/src/seeds/demoSeedData.js)

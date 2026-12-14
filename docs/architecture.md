@@ -18,7 +18,7 @@ Phase 16C canonicalizes ObjectIds before comparison and scopes proposed dependen
 | Express API | [Render](https://taskflow-api-u6wf.onrender.com/api/health?ready=true) | Hosts `/api`. The browser origin is allowed through `CLIENT_URL`. Database and JWT settings are server-side. |
 | MongoDB | Atlas | Stores users, projects, tasks and events. A separate `taskflow_test` database supports integration fixtures. |
 
-The Phase 16C corrections are included in public `main` at `60d62a0` and have been redeployed. Older demo fixtures can still have incomplete creation history.
+The Phase 16C corrections are included in public `main` at `60d62a0` and have been redeployed. The active hosted demo fixtures have creation history. Two archived legacy fixtures were outside the repair.
 
 ## Example · Finish a task
 
