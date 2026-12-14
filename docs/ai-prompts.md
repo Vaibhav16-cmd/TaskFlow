@@ -6242,4 +6242,224 @@ Stop after completing the documentation review. Wait for my approval before any 
 
 ### What I got and corrected
 
-I confirmed my estimated effort and approved both reflections. The documentation review checked the original brief, the code at `013547d`, the public links and the Phase 16C results. It also recovered and checked the original Antigravity requests for entries 1–13. The hosted app still predates the local corrections.
+I confirmed my estimated effort and approved both reflections. The documentation review checked the original brief, the code at `013547d`, the public links and the Phase 16C results. It also recovered and checked the original Antigravity requests for entries 1–13. At the time, the hosted app predated the local corrections.
+
+## 23. Audit and prepare the hosted demo history repair
+
+I wanted to verify which older demo tasks lacked creation history and prepare a separate, reviewable repair.
+
+<details>
+<summary>Read original prompt</summary>
+
+````text
+# Phase 16F — Safe Hosted Demo Task History Repair
+
+Continue working on my main TaskFlow project.
+
+## Project details
+
+Main repository:
+C:\Users\vaibh\OneDrive\Desktop\TaskFlow
+
+GitHub:
+https://github.com/Vaibhav16-cmd/TaskFlow
+
+Current published commit:
+60d62a0
+
+Production frontend:
+https://task-flow-gamma-rouge.vercel.app/
+
+Production backend:
+https://taskflow-api-u6wf.onrender.com/
+
+Production database: taskflow
+
+Isolated test database: taskflow_test
+
+Phase 16C functional and security corrections have been committed, pushed and redeployed. Phase 16D documentation is complete.
+
+The owner has confirmed that Render, Vercel and backend health verification have been completed.
+
+## Objective
+
+Safely resolve incomplete creation history for older hosted demo tasks without damaging existing data or changing existing business logic.
+
+Phase 16C corrected the seed logic for newly inserted demo tasks. However, older seeded tasks may still lack creation events.
+
+Do not run the ordinary seed command against production.
+
+## 1. Repository preflight
+
+- Verify the current working directory is the main TaskFlow repository.
+- Check Git status, current branch, latest commit and remote synchronization.
+- Confirm the working directory is clean.
+- Inspect the existing Task, TaskEvent and User schemas.
+- Inspect demoSeedData.js, seedDatabase.js and taskEventFormatter.js.
+- Inspect existing transaction and immutable timeline implementations.
+- Review Phase 16C tests and documented limitations.
+
+Use Git in read-only mode only.
+
+## 2. Read-only production audit
+
+Inspect the existing production database without performing any writes.
+
+Identify:
+
+- Existing canonical demo task IDs.
+- Existing task creation events.
+- Demo tasks missing creation events.
+- Tasks with duplicate creation events.
+- Existing creation timestamps.
+- Recorded creator references.
+- Whether referenced creators still exist.
+- Archived or soft-deleted demo tasks.
+- Any conflicting or ambiguous records.
+
+Use explicit canonical demo task identifiers and verified persisted data.
+
+Do not assume that every task without a creation event is a demo task.
+
+Do not expose passwords, connection strings, JWT secrets or private credentials.
+
+## 3. Prepare a guarded repair utility
+
+Create a narrowly scoped, maintainable repair utility if required.
+
+Requirements:
+
+- Dry-run mode must be the default.
+- Applying changes must require an explicit flag and database confirmation.
+- Validate the actual connected database name before any operation.
+- Only allow explicitly supported database targets.
+- Restrict repair candidates to verified canonical demo tasks.
+- Use persisted task creation metadata where reliable.
+- Clearly identify repaired records as reconstructed demo fixture history, not independently observed historical actions.
+- Do not invent historical task titles, statuses, timestamps or actor information.
+- If the original creation details cannot be established, skip the record and report the reason.
+- Preserve all existing activity records.
+- Never update or delete existing TaskEvent records.
+- Never modify Task, Project or User records.
+- Prevent duplicate creation events.
+- Use appropriate transaction and concurrency protections.
+- Ensure repeated execution cannot create duplicate history.
+- Ensure the frontend displays accurate provenance for repaired events.
+
+Reuse existing project utilities and conventions wherever practical.
+
+Avoid unnecessary refactoring and new dependencies.
+
+## 4. Isolated database testing
+
+Use taskflow_test only for all write-based testing.
+
+Test at least:
+
+1. Eligible demo task missing its creation event.
+2. Demo task already containing a creation event.
+3. Non-demo task missing a creation event.
+4. Missing or invalid creator reference.
+5. Ambiguous creation metadata.
+6. Dry-run performs zero writes.
+7. Incorrect database name is rejected.
+8. Applying without explicit confirmation is rejected.
+9. Repeated repair creates no duplicate events.
+10. Existing activity history remains unchanged.
+11. Task, Project and User records remain unchanged.
+12. Transaction failure does not leave partial unintended changes.
+13. Archived and soft-deleted task handling is explicitly verified.
+14. Frontend displays reconstructed demo history accurately.
+
+Do not use dropDatabase.
+
+Do not weaken TLS, authentication or database security.
+
+## 5. Regression verification
+
+Run:
+
+- Complete backend regression suite.
+- Complete frontend mock test suite.
+- Complete frontend API contract test suite.
+- Frontend lint.
+- Frontend production build.
+
+The previous baseline was 89 passing tests:
+
+- Backend: 45
+- Frontend mock: 32
+- Frontend API contract: 12
+
+Report the new actual test counts and any failures, cancellations or skips.
+
+## 6. Production dry-run report
+
+Run only a read-only production dry run.
+
+Provide:
+
+- Confirmed database name.
+- Total existing canonical demo tasks.
+- Number already containing creation events.
+- Number missing creation events.
+- Number eligible for safe repair.
+- Number skipped and reasons.
+- Exact task keys eligible for repair.
+- Proposed event metadata and provenance.
+- Expected number of new records.
+- Confirmation that no existing records will be modified or deleted.
+- Confirmation that the dry run performed zero production writes.
+- Exact proposed production execution command for later owner approval.
+
+If the available evidence is insufficient for an accurate repair, stop and explain the limitation rather than inventing history.
+
+## 7. Documentation
+
+Update relevant documentation only where necessary.
+
+Preserve the existing natural, developer-owned writing style.
+
+Record the actual repair decision, AI assistance, test evidence and limitations.
+
+Do not claim that production repair has been completed.
+
+Do not fabricate historical events, development activities or AI prompts.
+
+## 8. Final report
+
+Return a detailed report covering:
+
+1. Audit findings.
+2. Root cause.
+3. Repair approach and safeguards.
+4. Files created or modified.
+5. Isolated test results.
+6. Complete regression results.
+7. Lint and build results.
+8. Production dry-run results.
+9. Remaining limitations.
+10. Exact manual Git commands for later approval.
+11. Proposed production repair command.
+12. Final Git status.
+
+## Strict restrictions
+
+- Work only inside the main TaskFlow repository.
+- No production database writes during this phase.
+- No database resets.
+- No deletion or modification of existing activity history.
+- No unrelated UI changes.
+- No additional stretch features.
+- No Git staging, commits or pushes.
+- No deployment changes.
+- No credential exposure.
+
+Stop after the production dry-run report and wait for my explicit approval before applying any production repair.
+````
+
+</details>
+
+### What I got and reviewed
+
+The AI prepared a utility that audits only canonical demo tasks. It skips incomplete or ambiguous evidence and requires a confirmed database and reviewed plan digest to apply. The existing timeline wording identifies the recorded creator as part of the demo fixture. The hosted API audit found 13 missing creation records among 15 canonical tasks. After I confirmed the Atlas access entry was active, the direct dry run found 11 eligible tasks and skipped two archived tasks. It wrote nothing. The isolated regressions passed 47 backend and 44 frontend tests, and lint and the production build passed. I kept production apply for separate approval.

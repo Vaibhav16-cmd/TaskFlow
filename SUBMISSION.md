@@ -19,7 +19,7 @@ Open the live app and use the demo accounts below. Start with the Dashboard and 
 
 The earlier hosted audit verified both demo logins and role-scoped reads. The Phase 16D link check reached the public repository and frontend and confirmed Render readiness with MongoDB connected. Mutation checks used disposable Atlas test data.
 
-Phase 16C is committed locally as `013547d`. The public repository and hosted app predate that commit. Phase 16C passed **89 regression tests** (45 backend, 32 frontend mock, 12 frontend API contract) with zero failures, cancellations or skips. Lint and the production build passed. [Verification notes](docs/plan.md)
+Phase 16C is included in public `main` at `60d62a0`. The changes were redeployed and the owner verified Render, Vercel and backend health. Phase 16C passed **89 regression tests** (45 backend, 32 frontend mock, 12 frontend API contract) with zero failures, cancellations or skips. Lint and the production build passed. [Verification notes](docs/plan.md)
 
 ## Demo credentials
 
@@ -54,7 +54,7 @@ Phase 16C is committed locally as `013547d`. The public repository and hosted ap
 
 ## Known limitations
 
-Earlier hosted demo fixtures can lack a creation entry, including FINX-5 and HLTH-4 in the hosted audit. Phase 16C completes creation history on fresh MongoDB seeds. Existing hosted history has not been repaired. CSV export is synchronous and the production build reports a large JavaScript chunk. The mandatory workflows are implemented. Drag-and-drop, graph-wide dependency cycle detection and email digests were optional and were left out.
+Older hosted demo fixtures can lack a creation entry. The Phase 16F hosted read found 13 canonical tasks without one, including FINX-5 and HLTH-4. Phase 16C completes creation history on fresh MongoDB seeds. Existing hosted history has not been repaired. CSV export is synchronous and the production build reports a large JavaScript chunk. The mandatory workflows are implemented. Drag-and-drop, graph-wide dependency cycle detection and email digests were optional and were left out.
 
 ## How much time did you actually spend?
 

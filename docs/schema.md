@@ -38,7 +38,7 @@ Due-date writes accept a valid `YYYY-MM-DD` at 18:00 UTC, an ISO timestamp with 
 
 ## Demo history
 
-Fresh canonical MongoDB fixtures have one creation event per seeded task. Supplemental events use the fixture's creator and creation timestamp and carry `metadata.source = demo_seed_fixture`. The seed writes new tasks and their events together on Atlas. A reseed leaves supplemental creation history for preexisting tasks untouched. Earlier hosted fixtures can still have incomplete history.
+Fresh canonical MongoDB fixtures have one creation event per seeded task. Supplemental events use the fixture's creator and creation timestamp and carry `metadata.source = demo_seed_fixture`. The seed writes new tasks and their events together on Atlas. A reseed leaves supplemental creation history for preexisting tasks untouched. Earlier hosted fixtures can still have incomplete history. The [guarded repair utility](../backend/src/seeds/repairDemoTaskHistory.js) defaults to a dry run. It checks exact fixture identity, persisted creator and timestamps, and existing creation events. It skips ambiguous records, archived projects and soft-deleted tasks. A reviewed apply can only append new events in a transaction. Reconstructed entries retain the persisted creation time, label their source `demo_seed_fixture`, and set `metadata.reconstructed` and `metadata.reconstructedAt` to distinguish the repair from the recorded fixture time.
 
 ## At 100× the data
 
